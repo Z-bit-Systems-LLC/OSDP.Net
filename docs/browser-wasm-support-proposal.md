@@ -1,6 +1,6 @@
 # Proposal: Run the Control Panel in the Browser (Blazor WebAssembly)
 
-**Status:** Implemented on branch `feature/browser-wasm` (changes 1-6, with change 6 as the `BouncyCastleAes` subclass), not yet merged. Released for wider timing testing as the NuGet prerelease `5.3.0-beta.1`. The prototype it came from was tested in the browser and on RS-485 hardware (see [Test results](#test-results)).
+**Status:** Implemented (changes 1-6, with change 6 as the `BouncyCastleAes` subclass) and released in OSDP.Net 5.3.0, after timing tests on the NuGet prereleases `5.3.0-beta.1` and `5.3.0-beta.3`. The prototype it came from was tested in the browser and on RS-485 hardware (see [Test results](#test-results)).
 **Date:** 2026-10-30
 **Requested by:** OSDP Bench, which is evaluating a browser version built on Blazor WebAssembly and the Web Serial API.
 
