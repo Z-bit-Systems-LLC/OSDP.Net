@@ -450,6 +450,16 @@ namespace OSDP.Net.Messages.SecureChannel
             var keySetPayload = EncryptionKeyConfiguration.ParseData(reply.Command.Payload);
 
             _securityKey = keySetPayload.KeyData;
+
+            // The PD now holds a key of its own, so install mode ends here and not at the next
+            // connection. Left in install mode, this connection would go on accepting any command in
+            // the clear, another osdp_KEYSET included, whenever no session is established, and one
+            // clear-text frame with sequence number 0 drops the session.
+            if (SecurityMode == SecurityMode.InstallMode &&
+                !_securityKey.SequenceEqual(SecurityContext.DefaultKey))
+            {
+                SecurityMode = SecurityMode.FullSecurity;
+            }
         }
     }
 
