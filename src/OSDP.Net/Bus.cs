@@ -545,6 +545,18 @@ namespace OSDP.Net
                 }
             }
 
+            // osdp_CHLNG and osdp_SCRYPT have only the handshake's own replies, NAK and BUSY as
+            // answers. Anything else, such as a card read sent in the clear, comes from a PD that has
+            // not opened the secure channel and must not reach the application as one of its replies.
+            if (reply.IsReplyToSecureChannelHandshake &&
+                reply.ReplyMessage.Type is not ((byte)ReplyType.CrypticData or (byte)ReplyType.InitialRMac
+                    or (byte)ReplyType.Nak or (byte)ReplyType.Busy))
+            {
+                _logger?.LogWarning(
+                    $"[{Connection}] Dropping reply 0x{reply.ReplyMessage.Type:X2} from address {reply.ReplyMessage.Address} to a secure channel handshake command");
+                return;
+            }
+
             if (reply.ReplyMessage.Type != (byte)ReplyType.Busy)
             {
                 device.ValidReplyHasBeenReceived(reply.ReplyMessage.Sequence);
