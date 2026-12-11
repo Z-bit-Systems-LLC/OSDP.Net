@@ -170,7 +170,7 @@ It simply requires the installation of a new NuGet package. The code needs to be
 
 ## Test Console
 
-**Current Version 5.3.1 released December 10th, 2026**
+**Current Version 5.3.2 released December 11th, 2026**
 
 There are compiled versions of the test console applications (ACU Console and PD Console) for all the major platforms available for download. 
 They have all the required assemblies included to run as a self-contained executable. 
