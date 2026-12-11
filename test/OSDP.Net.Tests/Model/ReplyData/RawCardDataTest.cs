@@ -25,7 +25,7 @@ namespace OSDP.Net.Tests.Model.ReplyData
         }
 
         [Test]
-        public void FormatHexData_PartialByte_PadsTrailingBitsWithZeros()
+        public void FormatHexData_PartialByte_PadsLeadingBitsWithZeros()
         {
             // 26-bit Wiegand: 4 bytes on the wire with the last 6 bits unused
             var data = new byte[] { 0x00, 0x01, 0x1A, 0x00, 0x8F, 0x12, 0x34, 0xC0 };
@@ -33,7 +33,34 @@ namespace OSDP.Net.Tests.Model.ReplyData
             var rawCardData = RawCardData.ParseData(data);
 
             Assert.That(rawCardData.BitCount, Is.EqualTo(26));
-            Assert.That(RawCardData.FormatHexData(rawCardData.Data), Is.EqualTo("8F1234C0"));
+            Assert.That(RawCardData.FormatHexData(rawCardData.Data), Is.EqualTo("023C48D3"));
+        }
+
+        [Test]
+        public void FormatHexData_SameCardAs26And32Bits_ShowsSameValue()
+        {
+            // Arrange: a 26-bit HID read, sent once as 26 bits and once padded to 32 bits
+            var as26Bits = RawCardData.ParseData(new byte[] { 0x00, 0x00, 0x1A, 0x00, 0x81, 0x00, 0x17, 0x80 });
+            var as32Bits = RawCardData.ParseData(new byte[] { 0x00, 0x00, 0x20, 0x00, 0x02, 0x04, 0x00, 0x5E });
+
+            // Act
+            var hex26 = RawCardData.FormatHexData(as26Bits.Data);
+            var hex32 = RawCardData.FormatHexData(as32Bits.Data);
+
+            // Assert
+            Assert.That(RawCardData.FormatData(as26Bits.Data), Is.EqualTo("10000001000000000001011110"));
+            Assert.That(hex26, Is.EqualTo("0204005E"));
+            Assert.That(hex32, Is.EqualTo("0204005E"));
+        }
+
+        [TestCase("1", "01")]
+        [TestCase("1000", "08")]
+        [TestCase("111111111", "01FF")]
+        public void FormatHexData_LastBitIsLeastSignificant(string bits, string expectedHex)
+        {
+            var bitArray = new BitArray(bits.Select(bit => bit == '1').ToArray());
+
+            Assert.That(RawCardData.FormatHexData(bitArray), Is.EqualTo(expectedHex));
         }
 
         [Test]
