@@ -296,8 +296,8 @@ namespace OSDP.Net.LineQuality
                 if (report.Profile != TestProfile.Extended)
                 {
                     builder.AppendLine(
-                        "- Re-run with `--profile extended` at the selected rate before recording " +
-                        "this as a commissioning result.");
+                        "- Re-run the test with the Extended profile at the selected rate before " +
+                        "recording this as a commissioning result.");
                 }
             }
             else
