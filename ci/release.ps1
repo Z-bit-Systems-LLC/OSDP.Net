@@ -3,9 +3,11 @@
 .SYNOPSIS
     Release script for OSDP.Net project
 .DESCRIPTION
-    This script automates the release process by incrementing version, creating a tag, and triggering CI/CD pipeline
+    This script automates the release process by incrementing version, creating a tag, and triggering CI/CD pipeline.
+    If the current version is a prerelease (Directory.Build.props has a VersionSuffix, as in 5.3.0-beta.3),
+    it is released without the suffix (5.3.0) instead of being incremented.
 .PARAMETER IncrementType
-    Type of version increment: Patch (default), Minor, or Major
+    Type of version increment: Patch (default), Minor, or Major. Not allowed when the current version is a prerelease.
 .PARAMETER DryRun
     Perform a dry run without making actual changes
 .PARAMETER AutoConfirm
@@ -102,15 +104,25 @@ $currentVersion = & $getVersionScript -BuildPropsPath $buildPropsPath -Format Si
 Write-Info "Current version: $currentVersion"
 
 # Get version details including suffix
-$content = Get-Content $buildPropsPath -Raw
-$suffixMatch = [regex]::Match($content, '<VersionSuffix>([^<]+)</VersionSuffix>')
+$buildProps = Get-Content $buildPropsPath -Raw
+$versionPrefix = [regex]::Match($buildProps, '<VersionPrefix>([^<]+)</VersionPrefix>').Groups[1].Value
+$suffixMatch = [regex]::Match($buildProps, '<VersionSuffix>([^<]+)</VersionSuffix>')
+$versionSuffix = $null
 if ($suffixMatch.Success) {
     $versionSuffix = $suffixMatch.Groups[1].Value
     Write-Info "Version suffix: $versionSuffix"
 }
 
-# Show recent changes since last tag
-$lastTag = git describe --tags --abbrev=0 2>$null
+# A prerelease is released by dropping its suffix (5.3.0-beta.3 becomes 5.3.0), not by incrementing it
+$isPrerelease = [bool]$versionSuffix
+if ($isPrerelease -and $PSBoundParameters.ContainsKey('IncrementType')) {
+    Write-Error "Error: $currentVersion is a prerelease, so it is released as $versionPrefix without incrementing."
+    Write-Info "Run the script again without -IncrementType."
+    exit 1
+}
+
+# Show changes since the last release, skipping prerelease tags such as v5.3.0-beta.3
+$lastTag = git describe --tags --abbrev=0 --exclude "*-*" 2>$null
 if ($lastTag) {
     Write-Info ""
     Write-Info "Changes since last release ($lastTag):"
@@ -125,7 +137,11 @@ if ($lastTag) {
 
 Write-Info ""
 Write-Info "The release process will:"
-Write-Info "1. Increment $IncrementType version on main branch"
+if ($isPrerelease) {
+    Write-Info "1. Release $currentVersion as $versionPrefix on main branch (remove the version suffix)"
+} else {
+    Write-Info "1. Increment $IncrementType version on main branch"
+}
 Write-Info "2. Commit version bump"
 Write-Info "3. Create version tag"
 Write-Info "4. Push main branch and tag"
@@ -153,22 +169,38 @@ if (-not $DryRun) {
 Write-Info ""
 Write-Info "Starting release process..."
 
-# Increment version on main branch
-Write-Info "Incrementing $IncrementType version on main branch..."
+# Set the release version on main branch
+if ($isPrerelease) {
+    Write-Info "Removing version suffix $versionSuffix on main branch..."
+} else {
+    Write-Info "Incrementing $IncrementType version on main branch..."
+}
 if (-not $DryRun) {
-    $scriptPath = Join-Path $PSScriptRoot ".." "scripts" "Increment-Version.ps1"
+    if ($isPrerelease) {
+        # Remove the whole VersionSuffix line, so the build produces the plain release version
+        $releaseProps = [regex]::Replace($buildProps, '(?m)^[ \t]*<VersionSuffix>[^<]*</VersionSuffix>[ \t]*\r?\n', '')
+        Set-Content $buildPropsPath -Value $releaseProps -NoNewline
+    } else {
+        $scriptPath = Join-Path $PSScriptRoot ".." "scripts" "Increment-Version.ps1"
 
-    & $scriptPath -BuildPropsPath $buildPropsPath -IncrementType $IncrementType
+        & $scriptPath -BuildPropsPath $buildPropsPath -IncrementType $IncrementType
 
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Error: Failed to increment version"
-        exit 1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "Error: Failed to increment version"
+            exit 1
+        }
     }
 
     # Get the new version
     $newVersion = & $getVersionScript -BuildPropsPath $buildPropsPath -Format Simple
 
-    Write-Success "Version incremented to: $newVersion"
+    # Never tag a release with a prerelease suffix
+    if ($newVersion -match '-') {
+        Write-Error "Error: The new version $newVersion still has a prerelease suffix"
+        exit 1
+    }
+
+    Write-Success "Version set to: $newVersion"
 
     # Update README.md with new version and release date
     Write-Info "Updating README.md Test Console section..."
