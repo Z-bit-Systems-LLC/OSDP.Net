@@ -13,7 +13,7 @@ OSDP Bench's Core library is already platform-neutral (`net10.0`, no WPF or Wind
 
 The proposal is to replace the blocking waits with async equivalents and to route AES through an internal provider that falls back to BouncyCastle in the browser. Both changes are internal: `Bus`, `ReplyTracker` and `SecurityContext` are `internal`, and no public signatures need to change. The prototype establishes secure channel in the browser with the BouncyCastle fallback.
 
-Secure Channel 2 (on `feature/osdp-sc2`) adds post-quantum pairing and AES-256-GCM. Its post-quantum primitives already use BouncyCastle and give the same results in the browser as on desktop; its AES-GCM and AES-CBC calls have the same gap as SC1. See [SC2 and post-quantum crypto](#sc2-and-post-quantum-crypto).
+OSDP 3 (on `feature/osdp3`) adds post-quantum pairing and AES-256-GCM. Its post-quantum primitives already use BouncyCastle and give the same results in the browser as on desktop; its AES-GCM and AES-CBC calls have the same gap as OSDP 2. See [OSDP 3 and post-quantum crypto](#osdp-3-and-post-quantum-crypto).
 
 ## Why it fails today
 
@@ -74,10 +74,10 @@ The platform compatibility analyzer (CA1416, with `<SupportedPlatform Include="b
    - `LineTiming.WaitAsync` spins for the sub-millisecond tail. In the 16-bus test below that raised CPU from 21% to 130% of one core, and in a browser it blocks the thread on every poll. These waits only set a minimum gap, so the extra precision buys nothing.
 6. **AES with a BouncyCastle fallback.** Implemented as an internal `BouncyCastleAes : Aes` subclass (`Messages/SecureChannel/BouncyCastleAes.cs`). It implements `CreateEncryptor`/`CreateDecryptor` with BouncyCastle: ECB and CBC, no padding or zero padding, whole blocks only. `SecurityContext.CreateCypher` gets its `Aes` from `BouncyCastleAes.CreateAes()`, which returns the platform AES where it works and the subclass otherwise, so every call site is unchanged. The `AesProvider` design below was the first plan and is kept for reference.
    - Callers only ever do three things, so an `AesProvider` would need three methods:
-     - `EcbEncrypt(key, block)`: one block, for SC1 session keys and cryptograms (`PaddingMode.Zeros` on a full block is the same as no padding).
-     - `CbcEncrypt(key, iv, data)` with no padding: SC1 MAC chain and encryption, SC2 handshake.
-     - `CbcDecrypt(key, iv, data)` with no padding: SC1 decryption.
-   - Each method uses `Aes.Create()` when it works and BouncyCastle's `AesEngine` (with `CbcBlockCipher` for CBC) otherwise. That is the same pattern `SC2CryptoProvider.Kmac256` already uses.
+     - `EcbEncrypt(key, block)`: one block, for OSDP 2 session keys and cryptograms (`PaddingMode.Zeros` on a full block is the same as no padding).
+     - `CbcEncrypt(key, iv, data)` with no padding: OSDP 2 MAC chain and encryption, OSDP 3 handshake.
+     - `CbcDecrypt(key, iv, data)` with no padding: OSDP 2 decryption.
+   - Each method uses `Aes.Create()` when it works and BouncyCastle's `AesEngine` (with `CbcBlockCipher` for CBC) otherwise. That is the same pattern `OSDP3CryptoProvider.Kmac256` already uses.
    - **Detect support by creating a transform, not by calling `Aes.Create()`.** In the browser `Aes.Create()` succeeds and only the transform throws, so a check on `Aes.Create()` alone never falls back (the prototype's first browser run failed this way). Probe once into a `static readonly bool`, which works on every target framework including `netstandard2.0`:
 
      ```csharp
@@ -102,11 +102,11 @@ The platform compatibility analyzer (CA1416, with `<SupportedPlatform Include="b
      `OperatingSystem.IsBrowser()` would also work on `net8.0`+, but the probe also covers other runtimes without AES and needs no `#if`.
    - Keep an internal switch that forces the BouncyCastle path, so CI can run the whole test suite through it without a browser.
    - Keep native AES on desktop: on Windows it is the FIPS-validated CNG implementation, and desktop behavior stays exactly as it is today. AES output is identical either way (confirmed below), so the single-code-path argument `PairingCryptoProvider` uses for ML-KEM/ML-DSA test vectors doesn't apply here.
-   - Call sites (`main`, `v5.2.4-2-g960f26e`): `SecurityContext.CreateCypher`/`GenerateKey`, `MessageSecureChannel.cs:106`, `:129`, `:158`, `:161`, `:186`, `:189`, `PdMessageSecureChannel.cs:222`, `:272`, and `Tracing/MessageSpy.cs:133`, `:146`. On `feature/osdp-sc2` add `SC2SecurityContext.cs:142` and `:172`.
+   - Call sites (`main`, `v5.2.4-2-g960f26e`): `SecurityContext.CreateCypher`/`GenerateKey`, `MessageSecureChannel.cs:106`, `:129`, `:158`, `:161`, `:186`, `:189`, `PdMessageSecureChannel.cs:222`, `:272`, and `Tracing/MessageSpy.cs:133`, `:146`. On `feature/osdp3` add `OSDP3SecurityContext.cs:142` and `:172`.
    - A smaller alternative, used in the prototype: an internal `BouncyCastleAes : Aes` subclass that implements `CreateEncryptor`/`CreateDecryptor` with BouncyCastle (ECB and CBC, no or zero padding on whole blocks), returned by `CreateCypher` when native AES is unsupported. It leaves every call site unchanged, at the cost of implementing `ICryptoTransform`.
    - The browser's SubtleCrypto is not an option: it is async-only and has no ECB mode.
-   - BouncyCastle is only a dependency on `feature/osdp-sc2` today. Doing this there, and merging SC2 before the browser work, avoids adding the dependency to `main` separately. If `main` needs browser secure channel before SC2 merges, adding `BouncyCastle.Cryptography` to `main` is the simplest route; a hand-written AES-128 tested against FIPS-197 is the dependency-free alternative.
-   - **Download size:** `BouncyCastle.Cryptography` is not marked trimmable, so with Blazor's default trimming the whole 4.9 MB assembly ships (2.1 MB Brotli). With `<TrimMode>full</TrimMode>` in the browser app it shrinks to 18 KB for AES only, or 265 KB (105 KB Brotli) with the SC2 and pairing primitives. OSDP Bench should set `TrimMode=full`, and the OSDP.Net docs should say so.
+   - BouncyCastle is only a dependency on `feature/osdp3` today. Doing this there, and merging OSDP 3 before the browser work, avoids adding the dependency to `main` separately. If `main` needs browser secure channel before OSDP 3 merges, adding `BouncyCastle.Cryptography` to `main` is the simplest route; a hand-written AES-128 tested against FIPS-197 is the dependency-free alternative.
+   - **Download size:** `BouncyCastle.Cryptography` is not marked trimmable, so with Blazor's default trimming the whole 4.9 MB assembly ships (2.1 MB Brotli). With `<TrimMode>full</TrimMode>` in the browser app it shrinks to 18 KB for AES only, or 265 KB (105 KB Brotli) with the OSDP 3 and pairing primitives. OSDP Bench should set `TrimMode=full`, and the OSDP.Net docs should say so.
 
    Sketch of one method (BouncyCastle 2.5.1 API):
 
@@ -136,24 +136,24 @@ The platform compatibility analyzer (CA1416, with `<SupportedPlatform Include="b
 - Each `ControlPanel` currently holds a dedicated thread for reply dispatch, and that thread never exits: nothing calls `CompleteAdding` on `_replies`, so `GetConsumingEnumerable` waits forever, even after `Shutdown`. The thread also keeps the `ControlPanel` reachable, so a discarded panel is never collected. With an async loop, an idle panel holds no thread and can be garbage-collected.
 - The polling loop only starts on a dedicated thread. After its first real `await` it continues on thread-pool threads, so today its `WaitOne` calls block pool threads. Async waits free those threads; in the 16-bus test the process used 30 threads instead of 44.
 
-## SC2 and post-quantum crypto
+## OSDP 3 and post-quantum crypto
 
-Read from `feature/osdp-sc2` in the `OSDP.Net-sc2` clone (commit `238207e`). The primitives were run directly in the browser test app with BouncyCastle 2.5.1; the SC2 channel and pairing code itself has not been run in a browser.
+Read from `feature/osdp3` (then named `feature/osdp-sc2`) at commit `238207e`. The primitives were run directly in the browser test app with BouncyCastle 2.5.1; the OSDP 3 channel and pairing code itself has not been run in a browser.
 
 | Primitive | Used for | Current code | In the browser |
 |---|---|---|---|
 | ML-KEM-768, ML-DSA-44 | Pairing | BouncyCastle on every target (`Pairing/PairingCryptoProvider.cs:15`), because .NET's own `MLKem`/`MLDsa` depend on Windows CNG or OpenSSL 3.5+ | **Works.** Deterministic key generation and signatures match desktop |
-| KMAC256 | SC2 key derivation | Native when `Kmac256.IsSupported`, BouncyCastle otherwise (`SC2CryptoProvider.cs:28`) | **Works.** `Kmac256.IsSupported` is `false`, so the existing BouncyCastle fallback runs and matches desktop |
-| AES-256-GCM | SC2 messages | Native `AesGcm` with no support check on `net8.0`+ (`SC2CryptoProvider.cs:50`, `:72`); the BouncyCastle methods are compiled only for `netstandard2.0` | **Fails with the current code.** `AesGcm.IsSupported` is `false`. BouncyCastle GCM works and matches native output, so remove the `#if !NET8_0_OR_GREATER` around the BouncyCastle methods and check `AesGcm.IsSupported` at runtime |
-| AES-256-CBC | SC2 handshake | `Aes.Create()` (`SC2SecurityContext.cs:142`, `:172`) | **Fails with the current code.** Covered by change 6 |
+| KMAC256 | OSDP 3 key derivation | Native when `Kmac256.IsSupported`, BouncyCastle otherwise (`OSDP3CryptoProvider.cs:28`) | **Works.** `Kmac256.IsSupported` is `false`, so the existing BouncyCastle fallback runs and matches desktop |
+| AES-256-GCM | OSDP 3 messages | Native `AesGcm` with no support check on `net8.0`+ (`OSDP3CryptoProvider.cs:50`, `:72`); the BouncyCastle methods are compiled only for `netstandard2.0` | **Fails with the current code.** `AesGcm.IsSupported` is `false`. BouncyCastle GCM works and matches native output, so remove the `#if !NET8_0_OR_GREATER` around the BouncyCastle methods and check `AesGcm.IsSupported` at runtime |
+| AES-256-CBC | OSDP 3 handshake | `Aes.Create()` (`OSDP3SecurityContext.cs:142`, `:172`) | **Fails with the current code.** Covered by change 6 |
 | HKDF, HMAC, SHA-256, `RandomNumberGenerator` | Pairing, both channels | Native .NET | **Works** natively |
 
-OSDP-Embedded's SC2 branch was also checked. It takes crypto through ports for wolfCrypt and PQClean, which would have to be compiled to WebAssembly separately, so it doesn't make SC2 in the browser any easier.
+OSDP-Embedded's OSDP 3 branch was also checked. It takes crypto through ports for wolfCrypt and PQClean, which would have to be compiled to WebAssembly separately, so it doesn't make OSDP 3 in the browser any easier.
 
 ## Compatibility and risks
 
 - **Public API:** the prototype changes only `internal` and `private` members, so no change is expected. There is no automated check today: the ApiCompat package reference is commented out in `OSDP.Net.csproj` and not run in CI, and `scripts/generate-api-baseline.ps1` fails because it reflects over the `net8.0` assembly without loading `Microsoft.Extensions.Logging.Abstractions`. Fix the script before relying on `api-baseline.txt`.
-- **New dependency:** on `main`, change 6 adds `BouncyCastle.Cryptography` for every consumer, although desktop never calls it. That is moot once SC2 merges, since SC2 already depends on it.
+- **New dependency:** on `main`, change 6 adds `BouncyCastle.Cryptography` for every consumer, although desktop never calls it. That is moot once OSDP 3 merges, since OSDP 3 already depends on it.
 - **Timing on Windows:** measured, see below. Poll rate and reply latency are unchanged with `Task.Delay`, both on loopback and on RS-485.
 - **Line quality:** the line quality test retunes the baud rate in place and is the most timing-sensitive feature. Run its full test plan (`docs/line-quality-test-plan.md`) against hardware before releasing.
 - **Event ordering:** replies must still reach `OnReplyReceived` in the order the buses produced them, which a single consumer loop preserves.
@@ -229,11 +229,11 @@ Run on desktop and in the Blazor test app using a local BouncyCastle 2.5.1 build
    - 500 random AES-256-GCM cases (0 to 199 bytes, with and without associated data) give identical output from BouncyCastle and native `AesGcm`, and BouncyCastle rejects tampered tags.
    - The full test suite passes with the BouncyCastle path forced (see [Unit tests](#unit-tests)).
 2. **Correctness in the browser:**
-   - Done: the same vectors and random cases give the same results as on desktop, as do KMAC256, ML-KEM-768 key generation and ML-DSA-44 signatures. SC1 comes up with both the default key and a custom key, and encrypted ID report and capabilities replies decode.
-   - **To do:** SC2 with a pre-shared SCBK, and SC2 after asymmetric pairing. These need the SC2 branch with change 6 and the AES-GCM fix applied.
+   - Done: the same vectors and random cases give the same results as on desktop, as do KMAC256, ML-KEM-768 key generation and ML-DSA-44 signatures. OSDP 2 comes up with both the default key and a custom key, and encrypted ID report and capabilities replies decode.
+   - **To do:** OSDP 3 with a pre-shared SCBK, and OSDP 3 after asymmetric pairing. These need the OSDP 3 branch with change 6 and the AES-GCM fix applied.
 3. **Speed:**
 
-   | | SC1 message (MAC 4 blocks, encrypt and decrypt 3 blocks) | SC2 message (AES-GCM 64 bytes plus KMAC256) | One pairing (ML-KEM key generation, encapsulation and decapsulation; ML-DSA key generation, sign and verify for both sides) |
+   | | OSDP 2 message (MAC 4 blocks, encrypt and decrypt 3 blocks) | OSDP 3 message (AES-GCM 64 bytes plus KMAC256) | One pairing (ML-KEM key generation, encapsulation and decapsulation; ML-DSA key generation, sign and verify for both sides) |
    |---|---|---|---|
    | Desktop, native AES | 0.005 ms | — | 5.7 ms |
    | Desktop, BouncyCastle | 0.010 ms | 0.020 ms | 4.9 ms |
@@ -247,15 +247,15 @@ The suggested bar for going ahead with BouncyCastle is met:
 - Results match the native implementation byte for byte.
 - Per-message crypto time is well under the time the message takes on the wire at 115200 baud.
 - Pairing crypto takes about 10 ms in the browser.
-- The trimmed size is 8 KB Brotli for AES only and 105 KB with the SC2 primitives, but only with `TrimMode=full`.
+- The trimmed size is 8 KB Brotli for AES only and 105 KB with the OSDP 3 primitives, but only with `TrimMode=full`.
 
 ## Verification plan
 
 1. **Reproduce:** done. See [Why it fails today](#why-it-fails-today).
-2. **Fix:** changes 1-6 are on `feature/browser-wasm`, with change 6 as the `BouncyCastleAes` subclass. Still to do: the SC2 AES-GCM fix.
+2. **Fix:** changes 1-6 are on `feature/browser-wasm`, with change 6 as the `BouncyCastleAes` subclass. Still to do: the OSDP 3 AES-GCM fix.
 3. **Regression:** the test suite (native and BouncyCastle forced), the desktop loopback comparison, and secure channel on RS-485 at 9600 and 115200 baud are done. Still to do: the line quality test plan, and a run with OSDP-Embedded as the PD.
-4. **WASM:** plain-text and SC1 ID report and device capabilities pass. SC2 needs the AES-GCM fix and a run on the SC2 branch.
-5. **Hardware in the browser:** connect, ID request, capabilities and SC1 secure channel pass in Chrome with a prototype Web Serial `IOsdpConnection` against a virtual PD over RS-485 (see [RS-485 hardware](#rs-485-hardware)). Still to do: OSDP Bench builds its own Web Serial connection and tests against a real reader in Chrome and Edge.
+4. **WASM:** plain-text and OSDP 2 ID report and device capabilities pass. OSDP 3 needs the AES-GCM fix and a run on the OSDP 3 branch.
+5. **Hardware in the browser:** connect, ID request, capabilities and OSDP 2 secure channel pass in Chrome with a prototype Web Serial `IOsdpConnection` against a virtual PD over RS-485 (see [RS-485 hardware](#rs-485-hardware)). Still to do: OSDP Bench builds its own Web Serial connection and tests against a real reader in Chrome and Edge.
 
 ## Alternatives considered
 
@@ -272,5 +272,5 @@ The suggested bar for going ahead with BouncyCastle is met:
 - ~~Should the reply queue use `System.Threading.Channels` or `ConcurrentQueue` + `SemaphoreSlim`?~~ Use Channels: on `netstandard2.0` it adds one package, since its dependencies are already present.
 - ~~Should the BouncyCastle fallback be used only in the browser, or everywhere `Aes.Create()` fails?~~ Everywhere native AES fails: the transform probe in change 6 covers the browser and any other runtime without AES.
 - ~~Should change 6 be the `AesProvider` methods or the `BouncyCastleAes` subclass?~~ The subclass: it is the version tested on hardware and leaves every call site unchanged.
-- Should browser secure-channel support wait for SC2 to merge, so the AES fallback is written once on top of BouncyCastle?
+- Should browser secure-channel support wait for OSDP 3 to merge, so the AES fallback is written once on top of BouncyCastle?
 - Does the PD side (`LineTiming.WaitAsync` spin, the connection listeners) need the same treatment for a future browser-hosted PD simulator, or is the control panel enough for now?
