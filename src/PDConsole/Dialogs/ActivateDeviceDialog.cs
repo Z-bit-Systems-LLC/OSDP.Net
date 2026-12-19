@@ -24,8 +24,8 @@ namespace PDConsole.Dialogs
         private static readonly string[] SecurityModes =
             ["Clear Text", "Install (SCBK-D)", "Secure (SCBK)", "Pairing (asymmetric)"];
 
-        // Index order matches SecureChannelVersion (V1, V2).
-        private static readonly string[] SecurityVersions = ["V1 (AES-128)", "V2 (AES-256)"];
+        // Index order matches SecureChannelVersion (OSDP2, OSDP3).
+        private static readonly string[] SecurityVersions = ["OSDP 2 (AES-128)", "OSDP 3 (AES-256)"];
 
         private static readonly string[] StandardBaudRates =
             SerialPortOsdpConnection.StandardBaudRates.Select(r => r.ToString()).ToArray();
@@ -55,20 +55,20 @@ namespace PDConsole.Dialogs
             var seedField = new TextField { X = 15, Y = 13, Width = 48, Text = security.Pairing.DeviceSeedHex };
 
             modeComboBox.Text = SecurityModes[(int)security.SecureChannelMode];
-            versionComboBox.Text = SecurityVersions[security.SecureChannelVersion == SecureChannelVersion.V2 ? 1 : 0];
+            versionComboBox.Text = SecurityVersions[security.SecureChannelVersion == SecureChannelVersion.OSDP3 ? 1 : 0];
 
             // The drop-down lists are editable, so text that matches no entry maps to -1.
             int SelectedModeIndex() => Array.IndexOf(SecurityModes, modeComboBox.Text);
 
             SecureChannelVersion SelectedVersion() =>
-                versionComboBox.Text == SecurityVersions[1] ? SecureChannelVersion.V2 : SecureChannelVersion.V1;
+                versionComboBox.Text == SecurityVersions[1] ? SecureChannelVersion.OSDP3 : SecureChannelVersion.OSDP2;
 
             // Enable only the fields relevant to the selected mode.
             void UpdateEnabledState()
             {
                 var mode = (SecureChannelMode)Math.Max(SelectedModeIndex(), 0);
 
-                // Pairing always targets SC2, so pin the version to V2 and lock it.
+                // Pairing always targets OSDP 3, so pin the version to OSDP 3 and lock it.
                 if (mode == SecureChannelMode.Pairing)
                 {
                     versionComboBox.Text = SecurityVersions[1];
@@ -176,7 +176,7 @@ namespace PDConsole.Dialogs
                 return false;
             }
 
-            var expected = version == SecureChannelVersion.V2 ? 32 : 16;
+            var expected = version == SecureChannelVersion.OSDP3 ? 32 : 16;
             if (key.Length != expected)
             {
                 MessageBox.ErrorQuery(app, "Error",

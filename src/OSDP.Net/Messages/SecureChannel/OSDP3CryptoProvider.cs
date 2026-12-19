@@ -5,12 +5,12 @@ using Org.BouncyCastle.Crypto.Parameters;
 namespace OSDP.Net.Messages.SecureChannel;
 
 /// <summary>
-/// Provides platform-optimized cryptographic operations for SC2.
+/// Provides platform-optimized cryptographic operations for OSDP 3.
 /// On .NET 10+, uses native System.Security.Cryptography where supported.
 /// On .NET 8, uses native AES-GCM with BouncyCastle KMAC256.
 /// On netstandard2.0, uses BouncyCastle for all operations (no AES-NI acceleration).
 /// </summary>
-internal static class SC2CryptoProvider
+internal static class OSDP3CryptoProvider
 {
     /// <summary>
     /// Computes KMAC256(key, data, outputBitLength, "").

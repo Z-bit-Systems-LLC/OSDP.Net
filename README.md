@@ -201,15 +201,15 @@ export TERM=xterm-256color
 
 For more information, see the [Terminal.Gui PuTTY discussion](https://github.com/gui-cs/Terminal.Gui/discussions/1455).
 
-## Secure Channel v2 (SC2)
+## OSDP 3 Secure Channel
 
-OSDP.Net includes a demo implementation of Secure Channel v2 (SC2), which upgrades from AES-128 CBC (SC1) to AES-256 GCM authenticated encryption with KMAC256 key derivation. SC2 is available on all supported target frameworks.
+OSDP.Net includes a demo implementation of the OSDP 3 secure channel, which upgrades from AES-128 CBC (OSDP 2) to AES-256 GCM authenticated encryption with KMAC256 key derivation. OSDP 3 is available on all supported target frameworks.
 
 ```c#
-// SC2 requires an explicit 32-byte key (no default key)
-byte[] sc2Key = new byte[32]; // your 256-bit key
+// OSDP 3 requires an explicit 32-byte key (no default key)
+byte[] osdp3Key = new byte[32]; // your 256-bit key
 panel.AddDevice(connectionId, address, useCrc: true, useSecureChannel: true,
-    secureChannelKey: sc2Key, secureChannelVersion: SecureChannelVersion.V2);
+    secureChannelKey: osdp3Key, secureChannelVersion: SecureChannelVersion.OSDP3);
 ```
 
 ### Platform-Specific Crypto Performance
@@ -220,11 +220,11 @@ panel.AddDevice(connectionId, address, useCrc: true, useSecureChannel: true,
 | .NET 8 | BouncyCastle | Native BCL | ✅ AES-NI |
 | .NET Standard 2.0 / .NET Framework | BouncyCastle | BouncyCastle | ❌ Software only |
 
-> **Note:** On .NET Standard 2.0 and .NET Framework targets, SC2 uses BouncyCastle's managed AES-GCM implementation which does not benefit from AES-NI hardware acceleration. This is suitable for low-throughput environments but may have reduced performance compared to .NET 8+ targets. For production deployments with high message volumes, .NET 8 or later is recommended.
+> **Note:** On .NET Standard 2.0 and .NET Framework targets, OSDP 3 uses BouncyCastle's managed AES-GCM implementation which does not benefit from AES-NI hardware acceleration. This is suitable for low-throughput environments but may have reduced performance compared to .NET 8+ targets. For production deployments with high message volumes, .NET 8 or later is recommended.
 
 ### Asymmetric Device Pairing (experimental)
 
-An experimental profile establishes the 32-byte SC2 SCBK out-of-band via an EDHOC-style,
+An experimental profile establishes the 32-byte OSDP 3 SCBK out-of-band via an EDHOC-style,
 post-quantum key agreement (ML-KEM-768 / ML-DSA-44) with C.509 device certificates, replacing the
 shared-symmetric-key model and Installation Mode. Pairing is strictly opt-in — devices without a
 pairing configuration remain symmetric-only. See the [Asymmetric Pairing Guide](docs/pairing-overview.md).
@@ -237,12 +237,12 @@ var acuConfig = new PairingConfiguration(
 
 panel.AddDevice(connectionId, address, useCrc: true, useSecureChannel: false); // cleartext
 var result = await panel.PairDevice(connectionId, address, acuConfig);
-panel.AddDevice(connectionId, address, true, true, result.Scbk, SecureChannelVersion.V2); // SC2
+panel.AddDevice(connectionId, address, true, true, result.Scbk, SecureChannelVersion.OSDP3); // OSDP 3
 ```
 
 ## Documentation
 
-- [SC2 Implementation Guide](docs/sc2-overview.md) — Language-agnostic reference for implementing Secure Channel v2
+- [OSDP 3 Implementation Guide](docs/osdp3-overview.md) — Language-agnostic reference for implementing the OSDP 3 secure channel
 - [Asymmetric Pairing Guide](docs/pairing-overview.md) — Post-quantum out-of-band SCBK establishment (experimental)
 - [PowerShell Support](docs/powershell.md)
 - [Supported Commands and Replies](docs/supported_commands.md)

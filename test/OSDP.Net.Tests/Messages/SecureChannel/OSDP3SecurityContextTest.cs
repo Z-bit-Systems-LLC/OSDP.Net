@@ -6,9 +6,9 @@ namespace OSDP.Net.Tests.Messages.SecureChannel;
 
 [TestFixture]
 [Category("Unit")]
-public class SC2SecurityContextTest
+public class OSDP3SecurityContextTest
 {
-    // Test vectors from the SC2 specification
+    // Test vectors from the OSDP 3 specification
     private static readonly byte[] TestSCBK = HexToBytes(
         "303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F");
 
@@ -27,7 +27,7 @@ public class SC2SecurityContextTest
     [Test]
     public void DeriveSessionKeys_MatchesTestVectors()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
         context.DeriveSessionKeys(TestRndA, TestRndB);
 
         Assert.Multiple(() =>
@@ -40,7 +40,7 @@ public class SC2SecurityContextTest
     [Test]
     public void ComputeNonce_AtCounter0_MatchesTestVector()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
         context.DeriveSessionKeys(TestRndA, TestRndB);
         context.ClientUID = (byte[])TestCUID.Clone();
 
@@ -52,7 +52,7 @@ public class SC2SecurityContextTest
     [Test]
     public void ComputeCryptogram_ProducesConsistentResults()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
         context.DeriveSessionKeys(TestRndA, TestRndB);
 
         // Client cryptogram: AES256_ECB(RNDA || RNDB, SENC) — 32 bytes
@@ -70,14 +70,14 @@ public class SC2SecurityContextTest
     [Test]
     public void InitializeACU_ValidCryptogram_Succeeds()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
 
         // Simulate PD: derive keys and compute client cryptogram
         context.DeriveSessionKeys(TestRndA, TestRndB);
         var clientCryptogram = context.ComputeCryptogram(TestRndA, TestRndB);
 
         // Reset and do it from ACU side
-        var acuContext = new SC2SecurityContext(TestSCBK);
+        var acuContext = new OSDP3SecurityContext(TestSCBK);
         // Set the known server random
         Array.Copy(TestRndA, acuContext.ServerRandomNumber, TestRndA.Length);
 
@@ -94,7 +94,7 @@ public class SC2SecurityContextTest
     [Test]
     public void InitializeACU_InvalidCryptogram_Throws()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
         Array.Copy(TestRndA, context.ServerRandomNumber, TestRndA.Length);
 
         var badCryptogram = new byte[32];
@@ -105,7 +105,7 @@ public class SC2SecurityContextTest
     [Test]
     public void IncrementCounter_ReachesTerminalCount_Throws()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
 
         // Set counter near terminal count via reflection or repeated calls
         // For testing, we just verify the exception message
@@ -116,7 +116,7 @@ public class SC2SecurityContextTest
     [Test]
     public void Establish_SetsSecurityEstablished()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
         Assert.That(context.IsSecurityEstablished, Is.False);
 
         context.Establish();
@@ -128,7 +128,7 @@ public class SC2SecurityContextTest
     [Test]
     public void Reset_ClearsState()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
         context.DeriveSessionKeys(TestRndA, TestRndB);
         context.Establish();
         context.IncrementCounter();
@@ -149,7 +149,7 @@ public class SC2SecurityContextTest
     public void Constructor_InvalidKeyLength_Throws()
     {
         // ReSharper disable once ObjectCreationAsStatement
-        Assert.Throws<ArgumentException>(() => new SC2SecurityContext(new byte[16]));
+        Assert.Throws<ArgumentException>(() => new OSDP3SecurityContext(new byte[16]));
     }
 
     private static byte[] HexToBytes(string hex)

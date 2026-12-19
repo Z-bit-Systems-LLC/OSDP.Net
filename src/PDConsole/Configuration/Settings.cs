@@ -122,7 +122,7 @@ namespace PDConsole.Configuration
 
         /// <summary>
         /// Asymmetric device pairing (EDHOC-style, ML-KEM-768 / ML-DSA-44). The PD accepts a
-        /// cleartext pairing exchange that derives the 32-byte SC2 SCBK out-of-band; on success the
+        /// cleartext pairing exchange that derives the 32-byte OSDP 3 SCBK out-of-band; on success the
         /// PD switches to <see cref="Secure"/> mode with the derived key.
         /// </summary>
         Pairing
@@ -137,10 +137,10 @@ namespace PDConsole.Configuration
             [0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F];
 
         /// <summary>
-        /// The well-known default SC2 secure channel key (32 bytes) used during install mode when
-        /// <see cref="SecureChannelVersion"/> is <see cref="SecureChannelVersion.V2"/>.
+        /// The well-known default OSDP 3 secure channel key (32 bytes) used during install mode when
+        /// <see cref="SecureChannelVersion"/> is <see cref="SecureChannelVersion.OSDP3"/>.
         /// </summary>
-        public static readonly byte[] DefaultSC2Key =
+        public static readonly byte[] DefaultOSDP3Key =
         [
             0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
             0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F,
@@ -156,14 +156,14 @@ namespace PDConsole.Configuration
         /// <summary>
         /// The secure channel base key (SCBK) as a hex string. Only used when
         /// <see cref="SecureChannelMode"/> is <see cref="SecureChannelMode.Secure"/>.
-        /// 16 bytes (32 hex chars) for SC1, 32 bytes (64 hex chars) for SC2.
+        /// 16 bytes (32 hex chars) for OSDP 2, 32 bytes (64 hex chars) for OSDP 3.
         /// </summary>
         public string SecureChannelKey { get; set; } = "303132333435363738393A3B3C3D3E3F";
 
         /// <summary>
-        /// The secure channel protocol version (V1 = AES-128 CBC, V2 = AES-256 GCM).
+        /// The secure channel protocol version (OSDP2 = AES-128 CBC, OSDP3 = AES-256 GCM).
         /// </summary>
-        public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.V1;
+        public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.OSDP2;
 
         /// <summary>
         /// Asymmetric pairing options, used when <see cref="SecureChannelMode"/> is

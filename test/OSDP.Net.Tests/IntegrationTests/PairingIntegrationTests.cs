@@ -70,7 +70,7 @@ public class PairingIntegrationTests
     }
 
     [Test]
-    public async Task Pairing_ThenSc2WithDerivedKey_EstablishesEncryptedChannel()
+    public async Task Pairing_ThenOSDP3WithDerivedKey_EstablishesEncryptedChannel()
     {
         var demoCa = CertificateAuthority.Demo();
         byte[] pdScbk = null;
@@ -89,19 +89,19 @@ public class PairingIntegrationTests
 
         Assert.That(result.Scbk, Is.EqualTo(pdScbk));
 
-        // The derived SCBK drives the standard symmetric SC2 handshake on a fresh connection.
-        await using var secureHarness = await Harness.StartSecureChannelV2Device(_loggerFactory, result.Scbk);
+        // The derived SCBK drives the standard symmetric OSDP 3 handshake on a fresh connection.
+        await using var secureHarness = await Harness.StartOSDP3Device(_loggerFactory, result.Scbk);
         var capabilities = await secureHarness.Panel.DeviceCapabilities(secureHarness.ConnectionId,
             secureHarness.Address);
 
-        Assert.That(capabilities, Is.Not.Null, "Encrypted SC2 command should succeed with the paired key");
+        Assert.That(capabilities, Is.Not.Null, "Encrypted OSDP 3 command should succeed with the paired key");
     }
 
     [Test]
-    public async Task Pairing_ThenSc2OnSameConnection_EstablishesInPlaceWithoutReconnect()
+    public async Task Pairing_ThenOSDP3OnSameConnection_EstablishesInPlaceWithoutReconnect()
     {
-        // The live scenario: pair, then switch to SC2 on the SAME connection. The PD activates the
-        // derived key on its running channel in place (no reconnect), so the ACU's SC2 handshake
+        // The live scenario: pair, then switch to OSDP 3 on the SAME connection. The PD activates the
+        // derived key on its running channel in place (no reconnect), so the ACU's OSDP 3 handshake
         // establishes deterministically.
         var demoCa = CertificateAuthority.Demo();
         byte[] pdScbk = null;
@@ -117,11 +117,11 @@ public class PairingIntegrationTests
             BuildAcuConfig(demoCa), timeout: TimeSpan.FromSeconds(20));
         Assert.That(result.Scbk, Is.EqualTo(pdScbk));
 
-        // Same connection: switch the ACU to SC2 with the derived key (as the console does).
+        // Same connection: switch the ACU to OSDP 3 with the derived key (as the console does).
         harness.Panel.AddDevice(harness.ConnectionId, harness.Address, true, true, result.Scbk,
-            SecureChannelVersion.V2);
+            SecureChannelVersion.OSDP3);
 
-        // The encrypted SC2 command succeeds once the handshake establishes over the same link.
+        // The encrypted OSDP 3 command succeeds once the handshake establishes over the same link.
         OSDP.Net.Model.ReplyData.DeviceCapabilities capabilities = null;
         for (var attempt = 0; attempt < 40 && capabilities == null; attempt++)
         {
@@ -136,16 +136,16 @@ public class PairingIntegrationTests
         }
 
         Assert.That(capabilities, Is.Not.Null,
-            "SC2 should establish in place on the same connection after pairing");
+            "OSDP 3 should establish in place on the same connection after pairing");
     }
 
     [Test]
-    public async Task Pairing_ThenSc2WithFastConnectWindow_EstablishesPromptly()
+    public async Task Pairing_ThenOSDP3WithFastConnectWindow_EstablishesPromptly()
     {
-        // Smoothing the pairing-to-SC2 handoff: a freshly added secure device is not yet "connected",
+        // Smoothing the pairing-to-OSDP-3 handoff: a freshly added secure device is not yet "connected",
         // so the bus normally throttles it with a one-second offline back-off between each handshake
         // step, stretching establishment across a couple of seconds. Because pairing just proved the
-        // PD is present, the console adds the SC2 device with a fast-connect window so the handshake
+        // PD is present, the console adds the OSDP 3 device with a fast-connect window so the handshake
         // runs at poll speed instead. This test asserts the encrypted channel comes up quickly.
         var demoCa = CertificateAuthority.Demo();
         byte[] pdScbk = null;
@@ -171,9 +171,9 @@ public class PairingIntegrationTests
         }
         panel.ConnectionStatusChanged += OnStatus;
 
-        // Switch to SC2 with the fast-connect window (as the console does after pairing).
+        // Switch to OSDP 3 with the fast-connect window (as the console does after pairing).
         panel.AddDevice(harness.ConnectionId, address, true, true, result.Scbk,
-            SecureChannelVersion.V2, skipConnectBackoff: TimeSpan.FromSeconds(3));
+            SecureChannelVersion.OSDP3, skipConnectBackoff: TimeSpan.FromSeconds(3));
 
         var establishedInTime = await Task.WhenAny(secure.Task, Task.Delay(TimeSpan.FromSeconds(2)))
             == secure.Task;
@@ -183,7 +183,7 @@ public class PairingIntegrationTests
         // between each handshake step; with it the handshake runs at the 200 ms poll cadence, so the
         // secure channel comes up well inside two seconds.
         Assert.That(establishedInTime, Is.True,
-            "The fast-connect window should let SC2 establish without the per-step back-off");
+            "The fast-connect window should let OSDP 3 establish without the per-step back-off");
     }
 
     [Test]
@@ -215,16 +215,16 @@ public class PairingIntegrationTests
     }
 
     [Test]
-    public async Task SymmetricOnlySc2_WithPreSharedKey_StillEstablishes()
+    public async Task SymmetricOnlyOSDP3_WithPreSharedKey_StillEstablishes()
     {
-        // Regression: pure "V2 AES-256 only" pre-shared-key SC2 works unchanged.
+        // Regression: pure AES-256 pre-shared-key OSDP 3 works unchanged.
         var scbk = new byte[32];
         for (var i = 0; i < scbk.Length; i++)
         {
             scbk[i] = (byte)(0x20 + i);
         }
 
-        await using var harness = await Harness.StartSecureChannelV2Device(_loggerFactory, scbk);
+        await using var harness = await Harness.StartOSDP3Device(_loggerFactory, scbk);
         var capabilities = await harness.Panel.DeviceCapabilities(harness.ConnectionId, harness.Address);
         Assert.That(capabilities, Is.Not.Null);
     }
@@ -262,26 +262,26 @@ public class PairingIntegrationTests
             {
                 Address = 0,
                 RequireSecurity = false,
-                // Pairing targets SC2, so the device runs an (unsecured) SC2 channel using a 32-byte
+                // Pairing targets OSDP 3, so the device runs an (unsecured) OSDP 3 channel using a 32-byte
                 // placeholder key until pairing derives and activates the real SCBK in place.
                 SecurityKey = new byte[32],
-                SecureChannelVersion = SecureChannelVersion.V2,
+                SecureChannelVersion = SecureChannelVersion.OSDP3,
                 Pairing = pairingConfig
             };
             return Start(loggerFactory, config, useSecureChannel: false, securityKey: null,
-                SecureChannelVersion.V1);
+                SecureChannelVersion.OSDP2);
         }
 
-        internal static Task<Harness> StartSecureChannelV2Device(ILoggerFactory loggerFactory, byte[] scbk)
+        internal static Task<Harness> StartOSDP3Device(ILoggerFactory loggerFactory, byte[] scbk)
         {
             var config = new DeviceConfiguration(new ClientIdentification([0x01, 0x02, 0x03], 12345))
             {
                 Address = 0,
                 RequireSecurity = true,
                 SecurityKey = scbk,
-                SecureChannelVersion = SecureChannelVersion.V2
+                SecureChannelVersion = SecureChannelVersion.OSDP3
             };
-            return Start(loggerFactory, config, useSecureChannel: true, securityKey: scbk, SecureChannelVersion.V2);
+            return Start(loggerFactory, config, useSecureChannel: true, securityKey: scbk, SecureChannelVersion.OSDP3);
         }
 
         private static async Task<Harness> Start(ILoggerFactory loggerFactory, DeviceConfiguration config,

@@ -48,7 +48,7 @@ namespace OSDP.Net.Model.ReplyData
         /// <returns>An instance of ChallengeResponse representing the message payload</returns>
         public static ChallengeResponse ParseData(ReadOnlySpan<byte> data, bool isDefaultKey)
         {
-            // SC2: cUID(8) + RndB(16) + cryptogram(32) = 56 bytes
+            // OSDP 3: cUID(8) + RndB(16) + cryptogram(32) = 56 bytes
             if (data.Length == 56)
             {
                 return new ChallengeResponse(
@@ -59,7 +59,7 @@ namespace OSDP.Net.Model.ReplyData
                 );
             }
 
-            // SC1: cUID(8) + RndB(8) + cryptogram(16) = 32 bytes
+            // OSDP 2: cUID(8) + RndB(8) + cryptogram(16) = 32 bytes
             if (data.Length != 32)
             {
                 throw new InvalidPayloadException($"Challenge response must be 32 or 56 bytes, received {data.Length}");
@@ -93,11 +93,11 @@ namespace OSDP.Net.Model.ReplyData
         /// <inheritdoc />
         public override ReadOnlySpan<byte> SecurityControlBlock()
         {
-            bool isV2 = RndB.Length == 16;
-            byte scbType = isV2
-                ? (byte)SecurityBlockType.SecureConnectionSequenceStep2V2
+            bool isOSDP3 = RndB.Length == 16;
+            byte scbType = isOSDP3
+                ? (byte)SecurityBlockType.SecureConnectionSequenceStep2OSDP3
                 : (byte)SecurityBlockType.SecureConnectionSequenceStep2;
-            byte scbData = isV2
+            byte scbData = isOSDP3
                 ? (byte)0x02
                 : (byte)(IsUsingDefaultKey ? 0x00 : 0x01);
 

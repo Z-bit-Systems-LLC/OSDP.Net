@@ -23,7 +23,7 @@ public enum RePairingPolicy
 /// <remarks>
 /// On the PD, assigning a configuration to <c>DeviceConfiguration.Pairing</c> is what opts a
 /// device into asymmetric pairing. When it is left null the device behaves exactly as a
-/// symmetric-only SC2 (pre-shared SCBK) device and rejects pairing commands.
+/// symmetric-only OSDP 3 (pre-shared SCBK) device and rejects pairing commands.
 /// </remarks>
 public sealed class PairingConfiguration
 {

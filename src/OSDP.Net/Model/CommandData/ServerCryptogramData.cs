@@ -15,13 +15,13 @@ public class ServerCryptogramData : CommandData
     {
         ServerCryptogram = serverCryptogram ?? throw new ArgumentNullException(nameof(serverCryptogram));
         IsDefaultKey = isDefaultKey;
-        Version = SecureChannelVersion.V1;
+        Version = SecureChannelVersion.OSDP2;
     }
 
     /// <summary>
     /// Creates a new ServerCryptogramData for the specified secure channel version.
     /// </summary>
-    /// <param name="serverCryptogram">The server cryptogram (16 bytes for SC1, 32 bytes for SC2).</param>
+    /// <param name="serverCryptogram">The server cryptogram (16 bytes for OSDP 2, 32 bytes for OSDP 3).</param>
     /// <param name="version">The secure channel version.</param>
     public ServerCryptogramData(byte[] serverCryptogram, SecureChannelVersion version)
     {
@@ -59,11 +59,11 @@ public class ServerCryptogramData : CommandData
     /// <inheritdoc />
     public override ReadOnlySpan<byte> SecurityControlBlock()
     {
-        bool isV2 = Version == SecureChannelVersion.V2;
-        byte scbType = isV2
-            ? (byte)SecurityBlockType.SecureConnectionSequenceStep3V2
+        bool isOSDP3 = Version == SecureChannelVersion.OSDP3;
+        byte scbType = isOSDP3
+            ? (byte)SecurityBlockType.SecureConnectionSequenceStep3OSDP3
             : (byte)SecurityBlockType.SecureConnectionSequenceStep3;
-        byte scbData = isV2
+        byte scbData = isOSDP3
             ? (byte)0x02
             : (byte)(IsDefaultKey ? 0x00 : 0x01);
 

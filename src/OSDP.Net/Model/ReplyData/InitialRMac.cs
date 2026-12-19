@@ -38,15 +38,15 @@ namespace OSDP.Net.Model.ReplyData
         /// <inheritdoc />
         public override ReadOnlySpan<byte> SecurityControlBlock()
         {
-            // osdp_RMAC_I carries SCS_14 (SC1) or SCS_24 (SC2). Per the OSDP spec (section D.1.3.4)
-            // the SC1 data byte is 0x01 when the server cryptogram was accepted; 0xFF signals rejection.
-            // SC2 (empty RMAC payload) uses block type 0x24 with data byte 0x02 to identify the SC2
-            // secure channel per the OSDP-SC2 Annex.
-            bool isV2 = RMac.Length == 0;
-            byte scbType = isV2
-                ? (byte)SecurityBlockType.SecureConnectionSequenceStep4V2
+            // osdp_RMAC_I carries SCS_14 (OSDP 2) or SCS_24 (OSDP 3). Per the OSDP spec (section D.1.3.4)
+            // the OSDP 2 data byte is 0x01 when the server cryptogram was accepted; 0xFF signals rejection.
+            // OSDP 3 (empty RMAC payload) uses block type 0x24 with data byte 0x02 to identify the OSDP 3
+            // secure channel per the OSDP 3 Annex.
+            bool isOSDP3 = RMac.Length == 0;
+            byte scbType = isOSDP3
+                ? (byte)SecurityBlockType.SecureConnectionSequenceStep4OSDP3
                 : (byte)SecurityBlockType.SecureConnectionSequenceStep4;
-            byte scbData = isV2
+            byte scbData = isOSDP3
                 ? (byte)0x02
                 : (byte)(ServerCryptogramAccepted ? 0x01 : 0xff);
 

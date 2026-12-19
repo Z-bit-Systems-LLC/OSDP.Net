@@ -7,9 +7,9 @@ namespace OSDP.Net.Tests.Messages.SecureChannel;
 
 [TestFixture]
 [Category("Unit")]
-public class SC2MessageTest
+public class OSDP3MessageTest
 {
-    // Test vectors from the SC2 specification
+    // Test vectors from the OSDP 3 specification
     private static readonly byte[] TestSCBK = HexToBytes(
         "303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F");
 
@@ -17,7 +17,7 @@ public class SC2MessageTest
     private static readonly byte[] TestRndB = HexToBytes("B0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF");
     private static readonly byte[] TestCUID = HexToBytes("C0C1C2C3C4C5C6C7");
 
-    // SC2 uses block types SCS_27 (command) and SCS_28 (reply) per the OSDP-SC2 Annex.
+    // OSDP 3 uses block types SCS_27 (command) and SCS_28 (reply) per the OSDP 3 Annex.
     // Counter 0 and 1 below are the exact frames published in the Annex "Secure Channel Session
     // Messaging" sample. Counters 2 and 3 are synthetic continuations on the same session.
 
@@ -40,9 +40,9 @@ public class SC2MessageTest
     // Header bytes (AAD) for each test vector: SOM + ADDR + LEN(2) + CTRL + SCB(2)
     private const int HeaderSize = 7; // 5 (SOM+ADDR+LEN+CTRL) + 2 (SCB)
 
-    private SC2SecurityContext CreateInitializedContext()
+    private OSDP3SecurityContext CreateInitializedContext()
     {
-        var context = new SC2SecurityContext(TestSCBK);
+        var context = new OSDP3SecurityContext(TestSCBK);
         // Override the server random to match test vector
         Array.Copy(TestRndA, context.ServerRandomNumber, TestRndA.Length);
         context.ClientUID = (byte[])TestCUID.Clone();
@@ -55,7 +55,7 @@ public class SC2MessageTest
     public void Counter0TX_PollCommand_MatchesTestVector()
     {
         var context = CreateInitializedContext();
-        var channel = new SC2ACUMessageSecureChannel(context);
+        var channel = new OSDP3ACUMessageSecureChannel(context);
 
         // Poll command: code=0x60, no payload
         var plaintext = new byte[] { 0x60 }; // command byte only
@@ -78,7 +78,7 @@ public class SC2MessageTest
     public void Counter1RX_AckReply_DecryptsCorrectly()
     {
         var context = CreateInitializedContext();
-        var channel = new SC2ACUMessageSecureChannel(context);
+        var channel = new OSDP3ACUMessageSecureChannel(context);
 
         // First, skip counter 0 (was used by TX)
         context.IncrementCounter();
@@ -100,7 +100,7 @@ public class SC2MessageTest
     public void FullSequence_Counter0Through3_MatchesTestVectors()
     {
         var context = CreateInitializedContext();
-        var channel = new SC2ACUMessageSecureChannel(context);
+        var channel = new OSDP3ACUMessageSecureChannel(context);
 
         // Counter 0: TX Poll (0x60)
         {
@@ -148,10 +148,10 @@ public class SC2MessageTest
     }
 
     [Test]
-    public void OutgoingMessage_SC2Poll_ProducesCorrectFormat()
+    public void OutgoingMessage_OSDP3Poll_ProducesCorrectFormat()
     {
         var context = CreateInitializedContext();
-        var channel = new SC2ACUMessageSecureChannel(context);
+        var channel = new OSDP3ACUMessageSecureChannel(context);
 
         // Build a Poll command through OutgoingMessage
         var payloadData = new OSDP.Net.Model.CommandData.NoPayloadCommandData(CommandType.Poll);
@@ -165,14 +165,14 @@ public class SC2MessageTest
 
         // Verify against test vector (Counter 0 TX)
         Assert.That(messageWithoutDriver, Is.EqualTo(Counter0TXEncrypted),
-            "Full SC2 Poll message mismatch with test vector");
+            "Full OSDP 3 Poll message mismatch with test vector");
     }
 
     [Test]
-    public void IncomingMessage_SC2Ack_ParsesCorrectly()
+    public void IncomingMessage_OSDP3Ack_ParsesCorrectly()
     {
         var context = CreateInitializedContext();
-        var channel = new SC2ACUMessageSecureChannel(context);
+        var channel = new OSDP3ACUMessageSecureChannel(context);
 
         // Skip counter 0 (used by TX)
         context.IncrementCounter();
@@ -189,14 +189,14 @@ public class SC2MessageTest
     }
 
     [Test]
-    public void CalculateMaximumMessageSize_SC2Payload_FillsBufferExactly()
+    public void CalculateMaximumMessageSize_OSDP3Payload_FillsBufferExactly()
     {
         const ushort receiveBufferSize = 128;
         var context = CreateInitializedContext();
-        var channel = new SC2ACUMessageSecureChannel(context);
+        var channel = new OSDP3ACUMessageSecureChannel(context);
 
         var maximumPayloadSize = Message.CalculateMaximumMessageSize(receiveBufferSize, true,
-            secureChannelVersion: SecureChannelVersion.V2);
+            secureChannelVersion: SecureChannelVersion.OSDP3);
 
         var outgoing = new OutgoingMessage(0x00, new Control(5, true, true),
             new TestPayload(new byte[maximumPayloadSize]));

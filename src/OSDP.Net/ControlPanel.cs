@@ -721,7 +721,7 @@ namespace OSDP.Net
         /// messages differently and therefore leave a different amount of room for the payload.
         /// </summary>
         private static SecureChannelVersion SecureChannelVersionOf(IncomingMessage reply) =>
-            reply.IsSecureChannelV2 ? SecureChannelVersion.V2 : SecureChannelVersion.V1;
+            reply.IsOSDP3 ? SecureChannelVersion.OSDP3 : SecureChannelVersion.OSDP2;
 
         private async Task<Model.ReplyData.FileTransferStatus.StatusDetail> SendFileTransferCommands(Guid connectionId,
             byte address, byte fileType, byte[] fileData,
@@ -1040,13 +1040,13 @@ namespace OSDP.Net
 
         /// <summary>
         /// Performs an asymmetric pairing exchange (EDHOC-style, ML-KEM-768 / ML-DSA-44) with a
-        /// PD to establish a 32-byte SC2 secure channel base key out-of-band, replacing the need
+        /// PD to establish a 32-byte OSDP 3 secure channel base key out-of-band, replacing the need
         /// for Installation Mode / SCBK-D.
         /// </summary>
         /// <remarks>
         /// The device should be added unsecured for the duration of pairing (the exchange runs in
-        /// cleartext). On success, re-add the device with <see cref="SecureChannelVersion.V2"/> and
-        /// the returned <see cref="PairingResult.Scbk"/> to run the symmetric SC2 handshake.
+        /// cleartext). On success, re-add the device with <see cref="SecureChannelVersion.OSDP3"/> and
+        /// the returned <see cref="PairingResult.Scbk"/> to run the symmetric OSDP 3 handshake.
         /// </remarks>
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>
@@ -1368,7 +1368,7 @@ namespace OSDP.Net
         /// <param name="useCrc">Use CRC for error checking.</param>
         /// <param name="useSecureChannel">Require the device to communicate with a secure channel.</param>
         /// <param name="secureChannelKey">The secure channel key.</param>
-        /// <param name="secureChannelVersion">The secure channel version (V1 or V2).</param>
+        /// <param name="secureChannelVersion">The secure channel version (OSDP2 or OSDP3).</param>
         /// <param name="skipConnectBackoff">
         /// When set, the device's secure channel handshake runs at full poll speed for this bounded
         /// window instead of the usual one-second offline back-off between handshake steps. Use it only

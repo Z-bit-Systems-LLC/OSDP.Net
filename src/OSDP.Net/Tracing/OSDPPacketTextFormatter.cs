@@ -28,7 +28,7 @@ public class OSDPPacketTextFormatter : IPacketTextFormatter
         sb.Append($"    Address: {packet.Address} Sequence: {packet.Sequence}");
         if (packet.IsSecureMessage)
         {
-            string scVersion = packet.IsSecureChannelV2 ? " SC2" : "";
+            string scVersion = packet.IsOSDP3 ? " - OSDP 3" : "";
             sb.Append(packet.IsUsingDefaultKey ? " [Secure - Default Key]" : $" [Secure{scVersion}]");
         }
         else
@@ -94,11 +94,11 @@ public class OSDPPacketTextFormatter : IPacketTextFormatter
     }
 
     /// <summary>
-    /// Determines whether a handshake packet is OSDP-SC2 based on its security block type
-    /// (SC2 uses the distinct 0x21-0x28 range). The block type is reliable even before a spy
-    /// has established SC2 state from the key length.
+    /// Determines whether a handshake packet is OSDP 3 based on its security block type
+    /// (OSDP 3 uses the distinct 0x21-0x28 range). The block type is reliable even before a spy
+    /// has established OSDP 3 state from the key length.
     /// </summary>
-    private static bool IsSecureChannelV2Handshake(Packet packet)
+    private static bool IsOSDP3Handshake(Packet packet)
     {
         byte type = packet.IncomingMessage.SecurityBlockType;
         return type is >= 0x21 and <= 0x28;
@@ -107,8 +107,8 @@ public class OSDPPacketTextFormatter : IPacketTextFormatter
     private static string FormatSessionChallenge(Packet packet)
     {
         var payload = packet.RawPayloadData;
-        // SC2 RND.A is 16 bytes; SC1 RND.A is 8 bytes.
-        int rndALength = IsSecureChannelV2Handshake(packet) ? 16 : 8;
+        // OSDP 3 RND.A is 16 bytes; OSDP 2 RND.A is 8 bytes.
+        int rndALength = IsOSDP3Handshake(packet) ? 16 : 8;
         var lines = new List<string>
         {
             "    Secure Channel Handshake: osdp_CHLNG (Step 1 of 4 - ACU challenge)",
@@ -128,9 +128,9 @@ public class OSDPPacketTextFormatter : IPacketTextFormatter
             "    Secure Channel Handshake: osdp_CCRYPT (Step 2 of 4 - PD response)",
             FormatSecurityBlockLine(packet, DescribeKeyType(packet))
         };
-        // SC2 CCRYPT: cUID(8) + RND.B(16) + cryptogram(32) = 56 bytes.
-        // SC1 CCRYPT: cUID(8) + RND.B(8) + cryptogram(16) = 32 bytes.
-        if (IsSecureChannelV2Handshake(packet) && payload.Length >= 56)
+        // OSDP 3 CCRYPT: cUID(8) + RND.B(16) + cryptogram(32) = 56 bytes.
+        // OSDP 2 CCRYPT: cUID(8) + RND.B(8) + cryptogram(16) = 32 bytes.
+        if (IsOSDP3Handshake(packet) && payload.Length >= 56)
         {
             lines.Add($"    cUID (PD unique ID): {Hex(payload.Slice(0, 8))}");
             lines.Add($"    RND.B (PD random): {Hex(payload.Slice(8, 16))}");
@@ -216,7 +216,7 @@ public class OSDPPacketTextFormatter : IPacketTextFormatter
         return secureBlockData[0] switch
         {
             0x00 => "Default key (SCBK-D)",
-            0x02 => "SC2 AES-256 SCBK",
+            0x02 => "OSDP 3 AES-256 SCBK",
             _ => "Configured key (SCBK)"
         };
     }
@@ -234,7 +234,7 @@ public class OSDPPacketTextFormatter : IPacketTextFormatter
             return null;
         }
 
-        // SC1 signals acceptance with 0x01; SC2 (SCS_24) signals acceptance with 0x02. 0xFF = rejected.
+        // OSDP 2 signals acceptance with 0x01; OSDP 3 (SCS_24) signals acceptance with 0x02. 0xFF = rejected.
         return secureBlockData[0] is 0x01 or 0x02
             ? "Server cryptogram accepted"
             : "Server cryptogram rejected";

@@ -59,53 +59,53 @@ namespace OSDP.Net.Messages.SecureChannel
         /// </summary>
         ReplyMessageWithDataSecurity = 0x18,
 
-        // OSDP-SC2 (AES-256 GCM) block types. The OSDP-SC2 Annex assigns SC2 its own
-        // distinct 0x2X range so SC2 traffic is identifiable by block type alone rather
-        // than relying on the SCB data byte. The SCB data byte remains 0x02 for all SC2 steps.
+        // OSDP 3 (AES-256 GCM) block types. The OSDP 3 Annex assigns OSDP 3 its own
+        // distinct 0x2X range so OSDP 3 traffic is identifiable by block type alone rather
+        // than relying on the SCB data byte. The SCB data byte remains 0x02 for all OSDP 3 steps.
 
         /// <summary>
-        /// SCS_21 - SC2; sent with osdp_CHLNG when the ACU begins a new SC2
+        /// SCS_21 - OSDP 3; sent with osdp_CHLNG when the ACU begins a new OSDP 3
         /// secure channel connection sequence
         /// </summary>
-        BeginNewSecureConnectionSequenceV2 = 0x21,
+        BeginNewSecureConnectionSequenceOSDP3 = 0x21,
 
         /// <summary>
-        /// SCS_22 - SC2; sent with osdp_CCRYPT in response to osdp_CHLNG
+        /// SCS_22 - OSDP 3; sent with osdp_CCRYPT in response to osdp_CHLNG
         /// </summary>
-        SecureConnectionSequenceStep2V2 = 0x22,
+        SecureConnectionSequenceStep2OSDP3 = 0x22,
 
         /// <summary>
-        /// SCS_23 - SC2; sent with osdp_SCRYPT as the third step of the SC2 handshake
+        /// SCS_23 - OSDP 3; sent with osdp_SCRYPT as the third step of the OSDP 3 handshake
         /// </summary>
-        SecureConnectionSequenceStep3V2 = 0x23,
+        SecureConnectionSequenceStep3OSDP3 = 0x23,
 
         /// <summary>
-        /// SCS_24 - SC2; sent with osdp_RMAC_I as the final step of the SC2 handshake
+        /// SCS_24 - OSDP 3; sent with osdp_RMAC_I as the final step of the OSDP 3 handshake
         /// </summary>
-        SecureConnectionSequenceStep4V2 = 0x24,
+        SecureConnectionSequenceStep4OSDP3 = 0x24,
 
         /// <summary>
-        /// SCS_25 - SC2; ACU -> PD; secure channel established, command carries a MAC
+        /// SCS_25 - OSDP 3; ACU -> PD; secure channel established, command carries a MAC
         /// (GCM tag) but the data field is unencrypted (development/test use only)
         /// </summary>
-        CommandMessageWithNoDataSecurityV2 = 0x25,
+        CommandMessageWithNoDataSecurityOSDP3 = 0x25,
 
         /// <summary>
-        /// SCS_26 - SC2; PD -> ACU; secure channel established, reply carries a MAC
+        /// SCS_26 - OSDP 3; PD -> ACU; secure channel established, reply carries a MAC
         /// (GCM tag) but the data field is unencrypted (development/test use only)
         /// </summary>
-        ReplyMessageWithNoDataSecurityV2 = 0x26,
+        ReplyMessageWithNoDataSecurityOSDP3 = 0x26,
 
         /// <summary>
-        /// SCS_27 - SC2; ACU -> PD; secure channel established, command data is
+        /// SCS_27 - OSDP 3; ACU -> PD; secure channel established, command data is
         /// encrypted with S-ENC using AES-256 GCM
         /// </summary>
-        CommandMessageWithDataSecurityV2 = 0x27,
+        CommandMessageWithDataSecurityOSDP3 = 0x27,
 
         /// <summary>
-        /// SCS_28 - SC2; PD -> ACU; secure channel established, reply data is
+        /// SCS_28 - OSDP 3; PD -> ACU; secure channel established, reply data is
         /// encrypted with S-ENC using AES-256 GCM
         /// </summary>
-        ReplyMessageWithDataSecurityV2 = 0x28
+        ReplyMessageWithDataSecurityOSDP3 = 0x28
     }
 }

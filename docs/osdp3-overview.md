@@ -1,11 +1,11 @@
-# OSDP Secure Channel v2 (SC2) Implementation Guide
+# OSDP 3 Secure Channel Implementation Guide
 
-A language-agnostic reference for implementing OSDP Secure Channel v2. This document covers the complete SC2 protocol: cryptographic primitives, handshake flow, encrypted message format, and test vectors.
+A language-agnostic reference for implementing the OSDP 3 secure channel. This document covers the complete protocol: cryptographic primitives, handshake flow, encrypted message format, and test vectors.
 
 ## Table of Contents
 
 1. [Introduction](#1-introduction)
-2. [SC2 vs SC1 at a Glance](#2-sc2-vs-sc1-at-a-glance)
+2. [OSDP 3 vs OSDP 2 at a Glance](#2-osdp-3-vs-osdp-2-at-a-glance)
 3. [Cryptographic Primitives](#3-cryptographic-primitives)
 4. [Key Derivation](#4-key-derivation)
 5. [Handshake Protocol](#5-handshake-protocol)
@@ -20,9 +20,9 @@ A language-agnostic reference for implementing OSDP Secure Channel v2. This docu
 
 ## 1. Introduction
 
-OSDP Secure Channel v2 (SC2) is a security upgrade for the Open Supervised Device Protocol. It replaces SC1's AES-128 CBC encryption and CBC-MAC authentication with AES-256 GCM authenticated encryption and KMAC256 key derivation.
+The OSDP 3 secure channel is a security upgrade for the Open Supervised Device Protocol. It replaces OSDP 2's AES-128 CBC encryption and CBC-MAC authentication with AES-256 GCM authenticated encryption and KMAC256 key derivation.
 
-Key improvements over SC1:
+Key improvements over OSDP 2:
 - **Stronger encryption**: AES-256 (vs AES-128)
 - **Authenticated encryption**: GCM provides confidentiality and integrity in a single operation
 - **Larger key material**: 32-byte keys and 16-byte random numbers
@@ -30,17 +30,17 @@ Key improvements over SC1:
 - **Full 16-byte authentication tag**: GCM tag replaces the truncated 4-byte CBC-MAC
 - **Associated Authenticated Data (AAD)**: Message headers are integrity-protected without encryption
 
-SC2 follows the same 4-step handshake pattern as SC1 (CHLNG, CCRYPT, SCRYPT, RMAC_I) but with different field sizes, key derivation, and post-establishment message format.
+OSDP 3 follows the same 4-step handshake pattern as OSDP 2 (CHLNG, CCRYPT, SCRYPT, RMAC_I) but with different field sizes, key derivation, and post-establishment message format.
 
-> **SCBK provisioning.** SC2 has no default key (SCBK-D) and no Installation Mode. The 32-byte SCBK
+> **SCBK provisioning.** OSDP 3 has no default key (SCBK-D) and no Installation Mode. The 32-byte SCBK
 > must be provisioned out-of-band — either pre-shared, set via osdp_KEYSET over an existing secure
 > channel, or established by the experimental [asymmetric pairing profile](pairing-overview.md)
 > (EDHOC-style ML-KEM-768 / ML-DSA-44), which derives the SCBK from a mutually authenticated key
 > exchange.
 
-## 2. SC2 vs SC1 at a Glance
+## 2. OSDP 3 vs OSDP 2 at a Glance
 
-| Aspect | SC1 | SC2 |
+| Aspect | OSDP 2 | OSDP 3 |
 |---|---|---|
 | Encryption | AES-128 CBC | AES-256 GCM |
 | Key derivation | AES-128 ECB (4 derivations) | KMAC256 (2 derivations) |
@@ -58,7 +58,7 @@ SC2 follows the same 4-step handshake pattern as SC1 (CHLNG, CCRYPT, SCRYPT, RMA
 
 ## 3. Cryptographic Primitives
 
-SC2 uses three cryptographic operations:
+OSDP 3 uses three cryptographic operations:
 
 ### 3.1 KMAC256 (Key Derivation)
 
@@ -146,7 +146,7 @@ ServerCryptogram = AES-256-CBC-Encrypt(key=S-ENC, iv=zeros, plaintext=RndB || Rn
 
 ## 5. Handshake Protocol
 
-The SC2 handshake is a 4-message exchange that establishes session keys and mutually authenticates the ACU and PD.
+The OSDP 3 handshake is a 4-message exchange that establishes session keys and mutually authenticates the ACU and PD.
 
 ### 5.1 Step 1: osdp_CHLNG (ACU -> PD)
 
@@ -160,7 +160,7 @@ The ACU initiates the secure channel by sending a challenge with a 16-byte rando
 [4]      Control byte (SCB bit set)
 [5]      SCB length = 0x03
 [6]      SCB type = 0x21 (SCS_21: Begin New Secure Connection)
-[7]      SCB data = 0x02 (SC2 indicator)
+[7]      SCB data = 0x02 (OSDP 3 indicator)
 [8]      Command code = 0x76 (osdp_CHLNG)
 [9:24]   RndA (16 bytes, server random number)
 [25:26]  CRC-16
@@ -168,12 +168,12 @@ The ACU initiates the secure channel by sending a challenge with a 16-byte rando
 
 **Total length: 27 bytes**
 
-SC2 uses its own security-block **type** range (`0x21`–`0x28`), distinct from SC1's `0x11`–`0x18`,
-so SC2 traffic is identifiable by block type alone. In addition, the SC2 indicator byte (`0x02`) is
+OSDP 3 uses its own security-block **type** range (`0x21`–`0x28`), distinct from OSDP 2's `0x11`–`0x18`,
+so OSDP 3 traffic is identifiable by block type alone. In addition, the OSDP 3 indicator byte (`0x02`) is
 carried in `SCB data[0]` of every handshake step:
-- `0x00` = SC1 with default key (SCBK-D)
-- `0x01` = SC1 with device-specific key
-- `0x02` = SC2
+- `0x00` = OSDP 2 with default key (SCBK-D)
+- `0x01` = OSDP 2 with device-specific key
+- `0x02` = OSDP 3
 
 **ACU actions:**
 1. Generate a cryptographically secure 16-byte random number (RndA)
@@ -202,7 +202,7 @@ The PD responds with its unique identifier, its own random number, and a cryptog
 **Total length: 67 bytes** (payload = 56 bytes: 8 + 16 + 32)
 
 **PD actions:**
-1. Verify `SCB data[0] == 0x02` (SC2 supported)
+1. Verify `SCB data[0] == 0x02` (OSDP 3 supported)
 2. Extract RndA from the CHLNG payload
 3. Generate a cryptographically secure 16-byte random number (RndB)
 4. Derive session keys: `S-ENC = KMAC256(SCBK, RndA || RndB, 256, "")` and `S-NONCE = KMAC256(SCBK, RndB || RndA, 256, "")`
@@ -252,13 +252,13 @@ The PD validates the server cryptogram and confirms the secure channel is establ
 [4]      Control byte (SCB bit set)
 [5]      SCB length = 0x03
 [6]      SCB type = 0x24 (SCS_24: Sequence Step 4)
-[7]      SCB data = 0x02 (SC2 accepted; 0xFF signals rejection. SC1 uses 0x01 for accepted)
+[7]      SCB data = 0x02 (OSDP 3 accepted; 0xFF signals rejection. OSDP 2 uses 0x01 for accepted)
 [8]      Reply code = 0x78 (osdp_RMAC_I)
-         (no payload — SC2 does not compute an RMAC)
+         (no payload — OSDP 3 does not compute an RMAC)
 [9:10]   CRC-16
 ```
 
-**Total length: 11 bytes** (empty payload for SC2; SC1 would have 16 bytes of RMAC)
+**Total length: 11 bytes** (empty payload for OSDP 3; OSDP 2 would have 16 bytes of RMAC)
 
 **PD actions:**
 1. Validate server cryptogram against the expected value computed in Step 2
@@ -268,7 +268,7 @@ The PD validates the server cryptogram and confirms the secure channel is establ
    - Mark `IsSecurityEstablished = true`
 
 **ACU actions (after receiving osdp_RMAC_I):**
-1. Verify `SCB data[0]` indicates acceptance (`0x01` for SC1, `0x02` for SC2)
+1. Verify `SCB data[0]` indicates acceptance (`0x01` for OSDP 2, `0x02` for OSDP 3)
 2. Establish the secure channel:
    - Set message counter = 0
    - Mark `IsSecurityEstablished = true`
@@ -277,7 +277,7 @@ After Step 4, all subsequent messages are encrypted with AES-256 GCM.
 
 ## 6. Nonce Computation
 
-SC2 uses a deterministic 12-byte GCM nonce derived from the Client UID and a monotonically increasing message counter. A new nonce is computed for every message (command or reply).
+OSDP 3 uses a deterministic 12-byte GCM nonce derived from the Client UID and a monotonically increasing message counter. A new nonce is computed for every message (command or reply).
 
 ### Algorithm
 
@@ -306,7 +306,7 @@ Step 3: Truncate to 12 bytes
 
 Once the secure channel is established, all commands and replies use the following format.
 
-### 7.1 SC2 Command (ACU -> PD)
+### 7.1 OSDP 3 Command (ACU -> PD)
 
 ```
 Byte layout:
@@ -321,7 +321,7 @@ Byte layout:
 [N-2:N]      CRC-16
 ```
 
-### 7.2 SC2 Reply (PD -> ACU)
+### 7.2 OSDP 3 Reply (PD -> ACU)
 
 ```
 Byte layout:
@@ -358,7 +358,7 @@ nonce = ComputeNonce(counter)
 counter++
 ```
 
-**Key difference from SC1:** In SC1, the command/reply code byte is in the clear header after the SCB. In SC2, the command/reply code is the first byte of the plaintext and becomes part of the ciphertext. This means the message type cannot be determined without decryption.
+**Key difference from OSDP 2:** In OSDP 2, the command/reply code byte is in the clear header after the SCB. In OSDP 3, the command/reply code is the first byte of the plaintext and becomes part of the ciphertext. This means the message type cannot be determined without decryption.
 
 ### 7.4 Minimum Packet Size
 
@@ -397,7 +397,7 @@ When the counter reaches 500,000,000, the session must be re-established by perf
 
 ### Security Block Types (SCS values)
 
-SC2 uses the `0x21`–`0x28` range (SC1 uses `0x11`–`0x18`).
+OSDP 3 uses the `0x21`–`0x28` range (OSDP 2 uses `0x11`–`0x18`).
 
 | Hex | Name | Usage |
 |---|---|---|
@@ -410,17 +410,17 @@ SC2 uses the `0x21`–`0x28` range (SC1 uses `0x11`–`0x18`).
 | `0x27` | SCS_27 | Command with data security |
 | `0x28` | SCS_28 | Reply with data security |
 
-### SC2 Indicator Values (SCB data byte)
+### OSDP 3 Indicator Values (SCB data byte)
 
 The SCB data byte is the third byte of the Security Control Block (after length and type). It is carried in all four handshake steps (SCS_21 through SCS_24) to consistently identify the secure channel version.
 
 | Value | Meaning |
 |---|---|
-| `0x00` | SC1, default key (SCBK-D) |
-| `0x01` | SC1, device-specific key |
-| `0x02` | SC2 |
+| `0x00` | OSDP 2, default key (SCBK-D) |
+| `0x01` | OSDP 2, device-specific key |
+| `0x02` | OSDP 3 |
 
-For SC2, all handshake messages use `0x02`:
+For OSDP 3, all handshake messages use `0x02`:
 - SCS_21 (osdp_CHLNG): ACU sends `03-21-02`
 - SCS_22 (osdp_CCRYPT): PD sends `03-22-02`
 - SCS_23 (osdp_SCRYPT): ACU sends `03-23-02`
@@ -436,7 +436,7 @@ For SC2, all handshake messages use `0x02`:
 
 ## 10. Test Vectors
 
-These test vectors can be used to validate an SC2 implementation. All values are in hexadecimal.
+These test vectors can be used to validate an OSDP 3 implementation. All values are in hexadecimal.
 
 ### 10.1 Input Constants
 
@@ -471,7 +471,7 @@ Nonce = 34 F8 D8 E7 B5 3E D9 F5 0D C2 F2 1C
 
 Each test vector is a complete OSDP packet (SOM through CRC).
 
-**Counter 0 — TX Poll command (ACU -> PD):** (matches the OSDP-SC2 Annex sample frame)
+**Counter 0 — TX Poll command (ACU -> PD):** (matches the OSDP 3 Annex sample frame)
 ```
 Plaintext: 60 (Poll command, no payload)
 
@@ -485,7 +485,7 @@ Breakdown:
   CRC:        DE 35
 ```
 
-**Counter 1 — RX Ack reply (PD -> ACU):** (matches the OSDP-SC2 Annex sample frame)
+**Counter 1 — RX Ack reply (PD -> ACU):** (matches the OSDP 3 Annex sample frame)
 ```
 Plaintext: 40 (Ack reply, no payload)
 
@@ -523,7 +523,7 @@ To validate your implementation, verify in this order:
 
 ## 11. Implementation Checklist
 
-Use this checklist to track your SC2 implementation progress:
+Use this checklist to track your OSDP 3 implementation progress:
 
 ### Cryptographic Primitives
 - [ ] KMAC256 with empty customization string
@@ -553,7 +553,7 @@ Use this checklist to track your SC2 implementation progress:
 - [ ] Receive osdp_RMAC_I, verify acceptance, establish channel
 
 ### Handshake (PD side)
-- [ ] Detect SC2 from SCB indicator byte (0x02) in osdp_CHLNG
+- [ ] Detect OSDP 3 from SCB indicator byte (0x02) in osdp_CHLNG
 - [ ] Generate 16-byte RndB
 - [ ] Derive session keys
 - [ ] Compute client cryptogram and expected server cryptogram
@@ -570,14 +570,14 @@ Use this checklist to track your SC2 implementation progress:
 - [ ] Decrypt: split ciphertext and tag, verify GCM authentication
 
 ### Spy/Monitor (Optional)
-- [ ] Detect SC2 from osdp_CHLNG SCB indicator
+- [ ] Detect OSDP 3 from osdp_CHLNG SCB indicator
 - [ ] Extract RndA from CHLNG, RndB + cUID from CCRYPT
 - [ ] Derive session keys (requires knowing the SCBK)
 - [ ] Share a single counter across both directions
 - [ ] Decrypt captured traffic using derived keys
 
 ### Edge Cases
-- [ ] Reject osdp_CHLNG with SCB indicator 0x02 if SC2 is not supported
+- [ ] Reject osdp_CHLNG with SCB indicator 0x02 if OSDP 3 is not supported
 - [ ] Handle session re-establishment (new CHLNG resets all state)
 - [ ] Enforce terminal count (500M messages)
 - [ ] Handle invalid cryptograms with NAK (error code: "Does not support security block")

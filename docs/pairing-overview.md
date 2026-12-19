@@ -1,7 +1,7 @@
-# OSDP Asymmetric Device Pairing (SC2) Implementation Guide
+# OSDP 3 Asymmetric Device Pairing Implementation Guide
 
 A language-agnostic reference for the OSDP.Net **asymmetric device pairing** profile: an
-EDHOC-style, post-quantum key agreement that establishes the 32-byte SC2 Secure Channel Base Key
+EDHOC-style, post-quantum key agreement that establishes the 32-byte OSDP 3 Secure Channel Base Key
 (SCBK) out-of-band, replacing the shared-symmetric-key model and Installation Mode / SCBK-D.
 
 > **Status: experimental.** This profile implements the direction proposed to the OSDP Technical
@@ -11,7 +11,7 @@ EDHOC-style, post-quantum key agreement that establishes the 32-byte SC2 Secure 
 ## Table of Contents
 
 1. [Introduction](#1-introduction)
-2. [Relationship to SC2](#2-relationship-to-sc2)
+2. [Relationship to OSDP 3](#2-relationship-to-osdp-3)
 3. [Cryptographic Primitives](#3-cryptographic-primitives)
 4. [C.509 Certificate Profile](#4-c509-certificate-profile)
 5. [Handshake Protocol](#5-handshake-protocol)
@@ -27,11 +27,11 @@ EDHOC-style, post-quantum key agreement that establishes the 32-byte SC2 Secure 
 
 ## 1. Introduction
 
-Symmetric SC2 (see [sc2-overview.md](sc2-overview.md)) proves that both the ACU and PD hold the
+Symmetric OSDP 3 (see [osdp3-overview.md](osdp3-overview.md)) proves that both the ACU and PD hold the
 same secret (the SCBK) but provides no cryptographic device identity: a reader can be swapped for
 another without detection, and the PD cannot verify it is talking to an acceptable ACU. Asymmetric
 pairing addresses this by giving each device a certified key pair and running a mutually
-authenticated key exchange whose only output is the SCBK. After pairing, the standard symmetric SC2
+authenticated key exchange whose only output is the SCBK. After pairing, the standard symmetric OSDP 3
 handshake runs unchanged with the derived key.
 
 Design goals:
@@ -41,36 +41,36 @@ Design goals:
   session transcript.
 - **Post-quantum from day one**: ML-KEM-768 (FIPS 203) for key agreement, ML-DSA-44 (FIPS 204) for
   signatures. No classical primitives.
-- **No Installation Mode**: the SCBK is established out-of-band; there is no SCBK-D for SC2.
+- **No Installation Mode**: the SCBK is established out-of-band; there is no SCBK-D for OSDP 3.
 
-## 2. Relationship to SC2
+## 2. Relationship to OSDP 3
 
 Pairing is a **separate, cleartext exchange** that precedes any secure channel. It does not modify
-the SC2 record layer or handshake. The complete flow is:
+the OSDP 3 record layer or handshake. The complete flow is:
 
 ```
 1. ACU adds the device unsecured and polls it in cleartext.
 2. ACU runs the pairing exchange (osdp_PAIR / osdp_PAIRR) -> both sides derive a 32-byte SCBK.
-3. ACU re-adds the device with SecureChannelVersion.V2 and the derived SCBK.
-4. The standard SC2 handshake (CHLNG / CCRYPT / SCRYPT / RMAC_I) runs with the paired SCBK.
-5. All subsequent traffic uses AES-256-GCM as described in sc2-overview.md.
+3. ACU re-adds the device with SecureChannelVersion.OSDP3 and the derived SCBK.
+4. The standard OSDP 3 handshake (CHLNG / CCRYPT / SCRYPT / RMAC_I) runs with the paired SCBK.
+5. All subsequent traffic uses AES-256-GCM as described in osdp3-overview.md.
 ```
 
 Pairing is strictly opt-in. A PD with no pairing configuration behaves exactly as a symmetric-only
-device and NAKs the pairing command; pure pre-shared-key SC2 (and SC1) deployments are unaffected.
+device and NAKs the pairing command; pure pre-shared-key OSDP 3 (and OSDP 2) deployments are unaffected.
 
-### Deterministic cleartext-to-SC2 handoff (single connection)
+### Deterministic cleartext-to-OSDP-3 handoff (single connection)
 
 Steps 2-4 above happen over the **same** connection, and the transition is deterministic — no
 timing delays and no reconnect on the PD:
 
 - When the PD processes message 3 it derives the SCBK, sends the single-fragment **Result reply in
-  the clear**, and only then activates the derived key on its **running** SC2 channel in place
+  the clear**, and only then activates the derived key on its **running** OSDP 3 channel in place
   (switching that channel to full security). Because the activation happens strictly after the
   Result is sent, the PD is guaranteed to be ready before the ACU issues its first `CHLNG`.
-- The ACU receives the Result, completes pairing, and immediately re-adds the device under SC2. The
+- The ACU receives the Result, completes pairing, and immediately re-adds the device under OSDP 3. The
   protocol round-trip (PD activates -> Result -> ACU receives -> ACU challenges) enforces the
-  ordering, so the SC2 handshake establishes without any sleep or PD restart.
+  ordering, so the OSDP 3 handshake establishes without any sleep or PD restart.
 
 To keep the switch to secure messaging fast, the ACU re-adds the paired device with a short
 **fast-connect window** (`AddDevice(..., skipConnectBackoff: TimeSpan.FromSeconds(3))`). A freshly
@@ -79,10 +79,10 @@ back-off between each secure channel handshake step, stretching establishment ac
 seconds and making the transition look like a reconnect. Because pairing just proved the PD is
 present, the window lets the `CHLNG`/`CCRYPT`/`SCRYPT` handshake run at the 200 ms poll cadence
 instead. The window is bounded, so the normal back-off resumes automatically, and it is opt-in — a
-device added the usual way (pre-shared-key SC2) behaves exactly as before.
+device added the usual way (pre-shared-key OSDP 3) behaves exactly as before.
 
-The `Pairing_ThenSc2OnSameConnection_EstablishesInPlaceWithoutReconnect` and
-`Pairing_ThenSc2WithFastConnectWindow_EstablishesPromptly` integration tests cover this live path.
+The `Pairing_ThenOSDP3OnSameConnection_EstablishesInPlaceWithoutReconnect` and
+`Pairing_ThenOSDP3WithFastConnectWindow_EstablishesPromptly` integration tests cover this live path.
 
 ## 3. Cryptographic Primitives
 
@@ -124,7 +124,7 @@ signature = ML-DSA-44.Sign(issuerPrivateKey, "OSDP-C509-v1" || TBS_encoded)   ; 
 - **Self-signed** certificates set `issuer = "self"` and are signed by the subject key; a peer
   trusts them by pinning their thumbprint.
 - **Demonstration CA**: `CertificateAuthority.Demo()` is derived from the fixed 32-byte seed
-  `40 41 … 5F` (identical to the well-known SC2 demo key — never use in production). It lets a demo
+  `40 41 … 5F` (identical to the well-known OSDP 3 demo key — never use in production). It lets a demo
   ACU and PD trust each other with no configuration.
 
 ## 5. Handshake Protocol
@@ -291,10 +291,10 @@ var progress = new Progress<PairingProgress>(p =>
     Console.WriteLine($"{p.Stage}: {p.Fraction:P0}"));
 PairingResult result = await panel.PairDevice(connectionId, address, acuConfig, progress: progress);
 
-// Re-add under SC2. The fast-connect window lets the handshake run at poll speed instead of the
+// Re-add under OSDP 3. The fast-connect window lets the handshake run at poll speed instead of the
 // per-step offline back-off, since pairing just proved the PD is present.
-panel.AddDevice(connectionId, address, true, true, result.Scbk, SecureChannelVersion.V2,
-    skipConnectBackoff: TimeSpan.FromSeconds(3)); // SC2
+panel.AddDevice(connectionId, address, true, true, result.Scbk, SecureChannelVersion.OSDP3,
+    skipConnectBackoff: TimeSpan.FromSeconds(3)); // OSDP 3
 
 // PD side (on the DeviceConfiguration)
 config.Pairing = new PairingConfiguration(
@@ -313,8 +313,8 @@ config.Pairing = new PairingConfiguration(
 ```
 
 Leaving `DeviceConfiguration.Pairing` null keeps the device symmetric-only. The PD activates the
-derived key on its running SC2 channel in place after the exchange (see
-[Section 2](#deterministic-cleartext-to-sc2-handoff-single-connection)), so no PD restart is needed.
+derived key on its running OSDP 3 channel in place after the exchange (see
+[Section 2](#deterministic-cleartext-to-osdp-3-handoff-single-connection)), so no PD restart is needed.
 
 ## 11. Console Demonstration
 
@@ -326,8 +326,8 @@ derived key on its running SC2 channel in place after the exchange (see
 2. **ACUConsole**: start a connection, then choose **Devices → Pair (Asymmetric)** and select the
    device. A progress dialog shows the exchange advancing to 100%.
 3. On success: the ACUConsole logs the authenticated PD identity and certificate thumbprint and
-   switches the device to SC2 with the derived key; the PDConsole logs a pairing entry with the ACU
-   identity/thumbprint and its Device Status flips to `Security: Secure`. The SC2 secure channel then
+   switches the device to OSDP 3 with the derived key; the PDConsole logs a pairing entry with the ACU
+   identity/thumbprint and its Device Status flips to `Security: Secure`. The OSDP 3 secure channel then
    establishes in place over the same link, and subsequent traffic is AES-256-GCM encrypted.
 
 ## 12. Implementation Checklist
@@ -343,5 +343,5 @@ derived key on its running SC2 channel in place after the exchange (see
 - [ ] ACU state machine: create msg1 → process msg2 → process result
 - [ ] PD state machine: process msg1 → process msg3 → build result after persistence
 - [ ] osdp_PAIR (0xB0) / osdp_PAIRR (0x8A) fragmentation and reassembly
-- [ ] Opt-in gating: NAK pairing when unconfigured; keep symmetric-only SC2 unchanged
+- [ ] Opt-in gating: NAK pairing when unconfigured; keep symmetric-only OSDP 3 unchanged
 - [ ] Re-pairing policy and 30-second session timeout

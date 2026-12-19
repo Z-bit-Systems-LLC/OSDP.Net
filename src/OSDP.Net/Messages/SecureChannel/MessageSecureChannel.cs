@@ -81,7 +81,7 @@ public abstract class MessageSecureChannel : IMessageSecureChannel
     public void Establish(byte[] rmac) => Context.Establish(rmac);
 
     /// <inheritdoc />
-    public bool IsSecureChannelV2 => false;
+    public bool IsOSDP3 => false;
 
     /// <inheritdoc />
     public int AuthenticationTagSize => Message.MacSize;
@@ -89,7 +89,7 @@ public abstract class MessageSecureChannel : IMessageSecureChannel
     /// <inheritdoc />
     public void Establish()
     {
-        throw new NotSupportedException("Parameterless Establish is only supported by SC2 channels.");
+        throw new NotSupportedException("Parameterless Establish is only supported by OSDP 3 channels.");
     }
 
     /// <summary>

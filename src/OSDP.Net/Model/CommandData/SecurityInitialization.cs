@@ -11,13 +11,13 @@ internal class SecurityInitialization : CommandData
     {
         ServerRandomNumber = serverRandomNumber ?? throw new ArgumentNullException(nameof(serverRandomNumber));
         IsDefaultKey = isDefaultKey;
-        Version = SecureChannelVersion.V1;
+        Version = SecureChannelVersion.OSDP2;
     }
 
     /// <summary>
     /// Creates a new SecurityInitialization for the specified secure channel version.
     /// </summary>
-    /// <param name="serverRandomNumber">The server random number (8 bytes for SC1, 16 bytes for SC2).</param>
+    /// <param name="serverRandomNumber">The server random number (8 bytes for OSDP 2, 16 bytes for OSDP 3).</param>
     /// <param name="version">The secure channel version.</param>
     public SecurityInitialization(byte[] serverRandomNumber, SecureChannelVersion version)
     {
@@ -32,7 +32,7 @@ internal class SecurityInitialization : CommandData
     public byte[] ServerRandomNumber { get; }
 
     /// <summary>
-    /// Whether the default key is being used (SC1 only).
+    /// Whether the default key is being used (OSDP 2 only).
     /// </summary>
     public bool IsDefaultKey { get; }
 
@@ -53,11 +53,11 @@ internal class SecurityInitialization : CommandData
     /// <inheritdoc />
     public override ReadOnlySpan<byte> SecurityControlBlock()
     {
-        bool isV2 = Version == SecureChannelVersion.V2;
-        byte scbType = isV2
-            ? (byte)SecurityBlockType.BeginNewSecureConnectionSequenceV2
+        bool isOSDP3 = Version == SecureChannelVersion.OSDP3;
+        byte scbType = isOSDP3
+            ? (byte)SecurityBlockType.BeginNewSecureConnectionSequenceOSDP3
             : (byte)SecurityBlockType.BeginNewSecureConnectionSequence;
-        byte scbData = isV2
+        byte scbData = isOSDP3
             ? (byte)0x02
             : (byte)(IsDefaultKey ? 0x00 : 0x01);
 
@@ -85,7 +85,7 @@ internal class SecurityInitialization : CommandData
     {
         if (securityControlBlock[2] == 0x02)
         {
-            return new SecurityInitialization(data.ToArray(), SecureChannelVersion.V2);
+            return new SecurityInitialization(data.ToArray(), SecureChannelVersion.OSDP3);
         }
 
         return new SecurityInitialization(data.ToArray(), securityControlBlock[2] == 0x01);

@@ -26,7 +26,7 @@ internal class OutgoingMessage : Message
         var payload = PayloadData.BuildData();
 
         var securityEstablished = secureChannel is { IsSecurityEstablished: true };
-        var isSC2 = securityEstablished && secureChannel.IsSecureChannelV2;
+        var isOSDP3 = securityEstablished && secureChannel.IsOSDP3;
 
         if (securityEstablished && payload.Length > 0)
         {
@@ -35,14 +35,14 @@ internal class OutgoingMessage : Message
 
         bool isSecurityBlockPresent = securityEstablished || PayloadData.IsSecurityInitialization;
         ReadOnlySpan<byte> securityBlock;
-        if (isSC2)
+        if (isOSDP3)
         {
-            // SC2: always use WithDataSecurity because command byte is encrypted.
-            // SC2 uses its own block-type range (0x27/0x28) per the OSDP-SC2 Annex.
+            // OSDP 3: always use WithDataSecurity because command byte is encrypted.
+            // OSDP 3 uses its own block-type range (0x27/0x28) per the OSDP 3 Annex.
             bool isReply = (Address & 0x80) != 0;
             securityBlock = isReply
-                ? SecurityBlock.ReplyMessageWithDataSecurityV2
-                : SecurityBlock.CommandMessageWithDataSecurityV2;
+                ? SecurityBlock.ReplyMessageWithDataSecurityOSDP3
+                : SecurityBlock.CommandMessageWithDataSecurityOSDP3;
         }
         else
         {
@@ -53,9 +53,9 @@ internal class OutgoingMessage : Message
 
         int authTagSize = securityEstablished ? secureChannel.AuthenticationTagSize : 0;
 
-        // SC2: command byte is inside ciphertext, not in clear header
-        int ciphertextLength = isSC2 ? 1 + payload.Length : payload.Length;
-        int commandByteInHeader = isSC2 ? 0 : sizeof(ReplyType);
+        // OSDP 3: command byte is inside ciphertext, not in clear header
+        int ciphertextLength = isOSDP3 ? 1 + payload.Length : payload.Length;
+        int commandByteInHeader = isOSDP3 ? 0 : sizeof(ReplyType);
         int headerLength = StartOfMessageLength + securityBlock.Length + commandByteInHeader;
         int totalLength = headerLength + ciphertextLength +
                           (ControlBlock.UseCrc ? 2 : 1) +
@@ -77,20 +77,20 @@ internal class OutgoingMessage : Message
 
         if (securityEstablished)
         {
-            if (isSC2)
+            if (isOSDP3)
             {
-                // SC2: prepend command byte to payload and encrypt together
+                // OSDP 3: prepend command byte to payload and encrypt together
                 // Pass header as AAD (Associated Authenticated Data) for GCM
                 var plaintext = new byte[1 + payload.Length];
                 plaintext[0] = PayloadData.Code;
                 payload.CopyTo(plaintext, 1);
                 var aad = buffer.AsSpan(0, currentLength);
-                ((SC2MessageSecureChannel)secureChannel).EncodePayload(plaintext, buffer.AsSpan(currentLength), aad);
+                ((OSDP3MessageSecureChannel)secureChannel).EncodePayload(plaintext, buffer.AsSpan(currentLength), aad);
                 currentLength += plaintext.Length;
             }
             else
             {
-                // SC1: command byte in clear header, encrypt payload separately
+                // OSDP 2: command byte in clear header, encrypt payload separately
                 buffer[currentLength++] = PayloadData.Code;
                 secureChannel.EncodePayload(payload, buffer.AsSpan(currentLength));
                 currentLength += payload.Length;

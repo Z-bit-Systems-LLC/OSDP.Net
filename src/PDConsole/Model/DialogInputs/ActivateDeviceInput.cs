@@ -19,7 +19,7 @@ namespace PDConsole.Model.DialogInputs
         public SecureChannelMode SecureChannelMode { get; set; } = SecureChannelMode.ClearText;
 
         /// <summary>The secure channel protocol version (used by Install and Secure modes).</summary>
-        public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.V1;
+        public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.OSDP2;
 
         /// <summary>The secure channel base key (SCBK) as a hex string, used by Secure mode.</summary>
         public string SecureChannelKey { get; set; } = string.Empty;

@@ -4,10 +4,10 @@ using System.Security.Cryptography;
 namespace OSDP.Net.Messages.SecureChannel;
 
 /// <summary>
-/// Security context for OSDP Secure Channel v2 (SC2).
+/// Security context for the OSDP 3 secure channel.
 /// Uses AES-256 GCM for authenticated encryption and KMAC256 for key derivation.
 /// </summary>
-internal class SC2SecurityContext
+internal class OSDP3SecurityContext
 {
     private const uint TerminalCount = 500_000_000;
     private const int KeySize = 32;
@@ -18,15 +18,15 @@ internal class SC2SecurityContext
     private byte[] _scbk;
 
     /// <summary>
-    /// Creates a new SC2 security context with the specified base key.
+    /// Creates a new OSDP 3 security context with the specified base key.
     /// </summary>
     /// <param name="scbk">The 32-byte secure channel base key (SCBK).</param>
     /// <exception cref="ArgumentException">Thrown when the key is not 32 bytes.</exception>
-    public SC2SecurityContext(byte[] scbk)
+    public OSDP3SecurityContext(byte[] scbk)
     {
         if (scbk == null || scbk.Length != KeySize)
         {
-            throw new ArgumentException($"SC2 requires a {KeySize}-byte secure channel base key.", nameof(scbk));
+            throw new ArgumentException($"OSDP 3 requires a {KeySize}-byte secure channel base key.", nameof(scbk));
         }
 
         _scbk = (byte[])scbk.Clone();
@@ -34,7 +34,7 @@ internal class SC2SecurityContext
     }
 
     /// <summary>
-    /// The server random number (RndA) used in the handshake. 16 bytes for SC2.
+    /// The server random number (RndA) used in the handshake. 16 bytes for OSDP 3.
     /// </summary>
     internal byte[] ServerRandomNumber { get; } = new byte[RandomSize];
 
@@ -82,7 +82,7 @@ internal class SC2SecurityContext
     {
         if (scbk == null || scbk.Length != KeySize)
         {
-            throw new ArgumentException($"SC2 requires a {KeySize}-byte secure channel base key.", nameof(scbk));
+            throw new ArgumentException($"OSDP 3 requires a {KeySize}-byte secure channel base key.", nameof(scbk));
         }
 
         _scbk = (byte[])scbk.Clone();
@@ -118,13 +118,13 @@ internal class SC2SecurityContext
         var sencInput = new byte[rndA.Length + rndB.Length];
         Buffer.BlockCopy(rndA, 0, sencInput, 0, rndA.Length);
         Buffer.BlockCopy(rndB, 0, sencInput, rndA.Length, rndB.Length);
-        SENC = SC2CryptoProvider.Kmac256(_scbk, sencInput, KeySize * 8);
+        SENC = OSDP3CryptoProvider.Kmac256(_scbk, sencInput, KeySize * 8);
 
         // SNONCE = KMAC256(SCBK, RNDB || RNDA, 256, "")
         var snonceInput = new byte[rndB.Length + rndA.Length];
         Buffer.BlockCopy(rndB, 0, snonceInput, 0, rndB.Length);
         Buffer.BlockCopy(rndA, 0, snonceInput, rndB.Length, rndA.Length);
-        SNONCE = SC2CryptoProvider.Kmac256(_scbk, snonceInput, KeySize * 8);
+        SNONCE = OSDP3CryptoProvider.Kmac256(_scbk, snonceInput, KeySize * 8);
     }
 
     /// <summary>
@@ -194,12 +194,12 @@ internal class SC2SecurityContext
         if (Counter >= TerminalCount)
         {
             throw new InvalidOperationException(
-                $"SC2 session counter has reached the terminal count of {TerminalCount}. Session must be re-established.");
+                $"OSDP 3 session counter has reached the terminal count of {TerminalCount}. Session must be re-established.");
         }
     }
 
     /// <summary>
-    /// Initializes the ACU side of the SC2 handshake.
+    /// Initializes the ACU side of the OSDP 3 handshake.
     /// Derives session keys, validates the client cryptogram, and computes the server cryptogram.
     /// </summary>
     /// <param name="clientRandomNumber">The 16-byte client random number (RndB).</param>
@@ -224,7 +224,7 @@ internal class SC2SecurityContext
     }
 
     /// <summary>
-    /// Establishes the SC2 secure channel. No RMAC is needed for SC2 —
+    /// Establishes the OSDP 3 secure channel. No RMAC is needed for OSDP 3 —
     /// the initial nonce state is computed deterministically from the client UID and counter.
     /// </summary>
     internal void Establish()

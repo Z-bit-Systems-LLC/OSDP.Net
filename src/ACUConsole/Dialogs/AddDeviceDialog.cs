@@ -16,7 +16,7 @@ namespace ACUConsole.Dialogs
     /// </summary>
     public static class AddDeviceDialog
     {
-        private static readonly byte[] DefaultSC2Key =
+        private static readonly byte[] DefaultOSDP3Key =
         {
             0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
             0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F,
@@ -24,7 +24,7 @@ namespace ACUConsole.Dialogs
             0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F
         };
 
-        private static readonly string[] SecureChannelVersions = { "V1", "V2" };
+        private static readonly string[] SecureChannelVersions = { "OSDP 2", "OSDP 3" };
 
         /// <summary>
         /// Shows the add device dialog and returns user input
@@ -56,13 +56,13 @@ namespace ACUConsole.Dialogs
 
             SecureChannelVersion SelectedVersion() =>
                 scVersionComboBox.Text == SecureChannelVersions[1]
-                    ? SecureChannelVersion.V2
-                    : SecureChannelVersion.V1;
+                    ? SecureChannelVersion.OSDP3
+                    : SecureChannelVersion.OSDP2;
 
             scVersionComboBox.TextChanged += (_, _) =>
             {
-                keyTextField.Text = SelectedVersion() == SecureChannelVersion.V2
-                    ? Convert.ToHexString(DefaultSC2Key)
+                keyTextField.Text = SelectedVersion() == SecureChannelVersion.OSDP3
+                    ? Convert.ToHexString(DefaultOSDP3Key)
                     : Convert.ToHexString(DeviceSetting.DefaultKey);
             };
 
@@ -76,7 +76,7 @@ namespace ACUConsole.Dialogs
                 }
 
                 var selectedVersion = SelectedVersion();
-                var expectedKeyLength = selectedVersion == SecureChannelVersion.V2 ? 64 : 32;
+                var expectedKeyLength = selectedVersion == SecureChannelVersion.OSDP3 ? 64 : 32;
 
                 // Validate key length
                 if (keyTextField.Text == null || keyTextField.Text.Length != expectedKeyLength)

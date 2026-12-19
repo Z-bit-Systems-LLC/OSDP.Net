@@ -420,7 +420,7 @@ namespace ACUConsole
 
         /// <summary>
         /// Performs an asymmetric pairing exchange with the device at the given address to establish
-        /// a 32-byte SC2 key out-of-band, then re-adds the device secured under SC2 with that key.
+        /// a 32-byte OSDP 3 key out-of-band, then re-adds the device secured under OSDP 3 with that key.
         /// </summary>
         public async Task PairDevice(byte address, IProgress<PairingProgress> progress = null)
         {
@@ -458,17 +458,17 @@ namespace ACUConsole
 
             device.SecureChannelKey = result.Scbk;
             device.UseSecureChannel = true;
-            device.SecureChannelVersion = SecureChannelVersion.V2;
+            device.SecureChannelVersion = SecureChannelVersion.OSDP3;
             SaveConfiguration();
 
             // The PD activates the derived key on its running channel as soon as it sends the pairing
-            // Result, so by the time we have the result here the PD is already expecting SC2 with the
-            // paired key. Switch to SC2 immediately — the handshake establishes deterministically. Grant
+            // Result, so by the time we have the result here the PD is already expecting OSDP 3 with the
+            // paired key. Switch to OSDP 3 immediately — the handshake establishes deterministically. Grant
             // a short fast-connect window so the handshake runs at poll speed instead of the one-second
             // offline back-off; the PD was just talking to us, so there is no reason to throttle.
-            _controlPanel.AddDevice(_connectionId, address, useCrc, true, result.Scbk, SecureChannelVersion.V2,
+            _controlPanel.AddDevice(_connectionId, address, useCrc, true, result.Scbk, SecureChannelVersion.OSDP3,
                 skipConnectBackoff: TimeSpan.FromSeconds(3));
-            AddLogMessage($"Device '{name}' now using SC2 with the paired key.");
+            AddLogMessage($"Device '{name}' now using OSDP 3 with the paired key.");
         }
 
         private static PairingConfiguration BuildAcuPairingConfiguration()
@@ -670,8 +670,8 @@ namespace ACUConsole
 
         public async Task SendEncryptionKeySet(byte address, byte[] key)
         {
-            // A 32-byte key is an OSDP-SC2 AES-256 SCBK (KeyType 0x02 per the SC2 Annex);
-            // a 16-byte key is the SC1 AES-128 SCBK (KeyType 0x01).
+            // A 32-byte key is an OSDP 3 AES-256 SCBK (KeyType 0x02 per the OSDP 3 Annex);
+            // a 16-byte key is the OSDP 2 AES-128 SCBK (KeyType 0x01).
             var keyType = key.Length == 32 ? KeyType.SecureChannelBaseKeyAes256 : KeyType.SecureChannelBaseKey;
             var keyConfig = new EncryptionKeyConfiguration(keyType, key);
             var result = await ExecuteCommand("Encryption Key Configuration", address, 

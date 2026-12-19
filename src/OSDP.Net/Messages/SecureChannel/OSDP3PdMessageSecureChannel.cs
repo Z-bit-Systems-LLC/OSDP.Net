@@ -13,25 +13,25 @@ using OSDP.Net.Model.ReplyData;
 namespace OSDP.Net.Messages.SecureChannel;
 
 /// <summary>
-/// SC2 base secure channel for PD side (encrypt replies, decrypt commands).
+/// OSDP 3 base secure channel for PD side (encrypt replies, decrypt commands).
 /// </summary>
-internal class SC2PdMessageSecureChannelBase : SC2MessageSecureChannel
+internal class OSDP3PdMessageSecureChannelBase : OSDP3MessageSecureChannel
 {
     /// <summary>
-    /// Initializes a new SC2 PD base message secure channel.
+    /// Initializes a new OSDP 3 PD base message secure channel.
     /// </summary>
-    /// <param name="context">The SC2 security context.</param>
+    /// <param name="context">The OSDP 3 security context.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
-    public SC2PdMessageSecureChannelBase(SC2SecurityContext context, ILoggerFactory loggerFactory = null)
+    public OSDP3PdMessageSecureChannelBase(OSDP3SecurityContext context, ILoggerFactory loggerFactory = null)
         : base(context, loggerFactory)
     {
     }
 }
 
 /// <summary>
-/// SC2 PD secure channel with full handshake handling.
+/// OSDP 3 PD secure channel with full handshake handling.
 /// </summary>
-internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
+internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
 {
     private readonly IOsdpConnection _connection;
     private readonly byte[] _clientUID;
@@ -40,18 +40,18 @@ internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
     private byte[] _expectedServerCryptogram;
 
     /// <summary>
-    /// Initializes a new SC2 PD message secure channel.
+    /// Initializes a new OSDP 3 PD message secure channel.
     /// </summary>
     /// <param name="connection">The OSDP connection.</param>
     /// <param name="securityKey">The 32-byte SCBK.</param>
     /// <param name="clientUID">The 8-byte client unique identifier.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
-    public SC2PdMessageSecureChannel(
+    public OSDP3PdMessageSecureChannel(
         IOsdpConnection connection,
         byte[] securityKey,
         byte[] clientUID,
         ILoggerFactory loggerFactory = null)
-        : base(new SC2SecurityContext(securityKey), loggerFactory)
+        : base(new OSDP3SecurityContext(securityKey), loggerFactory)
     {
         _connection = connection;
         _securityKey = securityKey ?? throw new ArgumentNullException(nameof(securityKey));
@@ -81,14 +81,14 @@ internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
 
     /// <summary>
     /// Activates a pairing-derived SCBK on this running channel and switches it to full security.
-    /// The next SC2 handshake will use the paired key, so no reconnect is required after pairing.
+    /// The next OSDP 3 handshake will use the paired key, so no reconnect is required after pairing.
     /// Call this only after the pairing Result reply has been sent.
     /// </summary>
     /// <param name="scbk">The 32-byte pairing-derived secure channel base key.</param>
     public void ActivatePairedKey(byte[] scbk)
     {
         _securityKey = scbk;
-        SC2Context.UpdateBaseKey(scbk);
+        OSDP3Context.UpdateBaseKey(scbk);
         SecurityMode = SecurityMode.FullSecurity;
     }
 
@@ -98,7 +98,7 @@ internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
     public CommandType[] AllowUnsecured { get; set; } = Array.Empty<CommandType>();
 
     /// <summary>
-    /// Reads the next command from the ACU, handling SC2 handshake messages internally.
+    /// Reads the next command from the ACU, handling OSDP 3 handshake messages internally.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The next user command, or null on timeout.</returns>
@@ -178,7 +178,7 @@ internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
 
         if (command.Type == (byte)CommandType.ServerCryptogram)
         {
-            SC2Context.IsSecurityEstablished = true;
+            OSDP3Context.IsSecurityEstablished = true;
         }
 
         return true;
@@ -190,13 +190,13 @@ internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
     }
 
     /// <summary>
-    /// Handles the SC2 session challenge (osdp_CHLNG) from the ACU.
+    /// Handles the OSDP 3 session challenge (osdp_CHLNG) from the ACU.
     /// </summary>
     /// <param name="command">The incoming session challenge command.</param>
     /// <returns>A ChallengeResponse reply.</returns>
     private PayloadData HandleSessionChallenge(IncomingMessage command)
     {
-        SC2Context.Reset();
+        OSDP3Context.Reset();
 
         byte[] rndA = command.Payload;
         byte[] rndB = new byte[16];
@@ -205,25 +205,25 @@ internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
             rng.GetBytes(rndB);
         }
 
-        SC2Context.DeriveSessionKeys(rndA, rndB);
-        SC2Context.ClientUID = (byte[])_clientUID.Clone();
+        OSDP3Context.DeriveSessionKeys(rndA, rndB);
+        OSDP3Context.ClientUID = (byte[])_clientUID.Clone();
 
-        var clientCryptogram = SC2Context.ComputeCryptogram(rndA, rndB);
-        _expectedServerCryptogram = SC2Context.ComputeCryptogram(rndB, rndA);
+        var clientCryptogram = OSDP3Context.ComputeCryptogram(rndA, rndB);
+        _expectedServerCryptogram = OSDP3Context.ComputeCryptogram(rndB, rndA);
 
         return new ChallengeResponse(_clientUID, rndB, clientCryptogram, false);
     }
 
     /// <summary>
-    /// Handles the SC2 server cryptogram (osdp_SCRYPT) from the ACU.
+    /// Handles the OSDP 3 server cryptogram (osdp_SCRYPT) from the ACU.
     /// </summary>
     /// <param name="command">The incoming server cryptogram command.</param>
-    /// <returns>An InitialRMac reply (empty payload for SC2).</returns>
+    /// <returns>An InitialRMac reply (empty payload for OSDP 3).</returns>
     private PayloadData HandleSCrypt(IncomingMessage command)
     {
         var serverCryptogram = command.Payload;
 
-        if (command.SecurityBlockType != (byte)SecurityBlockType.SecureConnectionSequenceStep3V2)
+        if (command.SecurityBlockType != (byte)SecurityBlockType.SecureConnectionSequenceStep3OSDP3)
         {
             Logger?.LogWarning("Received unexpected security block type: {SecurityBlockType}",
                 command.SecurityBlockType);
@@ -238,7 +238,7 @@ internal class SC2PdMessageSecureChannel : SC2PdMessageSecureChannelBase
         }
         else
         {
-            // SC2: no RMAC computation. Return empty RMAC and establish via counter/nonce.
+            // OSDP 3: no RMAC computation. Return empty RMAC and establish via counter/nonce.
             return new InitialRMac(Array.Empty<byte>(), true);
         }
 

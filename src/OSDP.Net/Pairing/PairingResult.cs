@@ -14,8 +14,8 @@ public sealed class PairingResult
 
     /// <summary>
     /// Gets the 32-byte secure channel base key derived from the exchange. Supply this to
-    /// <c>AddDevice</c>/<c>DeviceConfiguration</c> with <c>SecureChannelVersion.V2</c> to run the
-    /// symmetric SC2 handshake.
+    /// <c>AddDevice</c>/<c>DeviceConfiguration</c> with <c>SecureChannelVersion.OSDP3</c> to run the
+    /// symmetric OSDP 3 handshake.
     /// </summary>
     public byte[] Scbk { get; }
 

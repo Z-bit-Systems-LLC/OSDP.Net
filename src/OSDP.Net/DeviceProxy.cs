@@ -29,9 +29,9 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     /// <param name="useCrc">Specifies whether to use CRC (Cyclic Redundancy Check) for message validation.</param>
     /// <param name="useSecureChannel">Specifies whether to use a secure channel for communication.</param>
     /// <param name="secureChannelKey">The key used for securing the communication channel.</param>
-    /// <param name="secureChannelVersion">The secure channel version (V1 or V2).</param>
+    /// <param name="secureChannelVersion">The secure channel version (OSDP2 or OSDP3).</param>
     public DeviceProxy(byte address, bool useCrc, bool useSecureChannel, byte[] secureChannelKey = null,
-        SecureChannelVersion secureChannelVersion = SecureChannelVersion.V1)
+        SecureChannelVersion secureChannelVersion = SecureChannelVersion.OSDP2)
     {
         _useSecureChannel = useSecureChannel;
         SecureChannelVersion = secureChannelVersion;
@@ -41,17 +41,17 @@ internal class DeviceProxy : IComparable<DeviceProxy>
 
         if (UseSecureChannel)
         {
-            if (secureChannelVersion == SecureChannelVersion.V2)
+            if (secureChannelVersion == SecureChannelVersion.OSDP3)
             {
                 SecureChannelKey = secureChannelKey ?? throw new ArgumentNullException(nameof(secureChannelKey),
-                    "SC2 requires an explicit 32-byte secure channel key.");
+                    "OSDP 3 requires an explicit 32-byte secure channel key.");
                 if (SecureChannelKey.Length != 32)
                 {
-                    throw new ArgumentException("SC2 requires a 32-byte secure channel key.", nameof(secureChannelKey));
+                    throw new ArgumentException("OSDP 3 requires a 32-byte secure channel key.", nameof(secureChannelKey));
                 }
 
-                IsDefaultKey = false; // SC2 has no default key concept
-                MessageSecureChannel = new SC2ACUMessageSecureChannel(new SC2SecurityContext(SecureChannelKey));
+                IsDefaultKey = false; // OSDP 3 has no default key concept
+                MessageSecureChannel = new OSDP3ACUMessageSecureChannel(new OSDP3SecurityContext(SecureChannelKey));
             }
             else
             {
@@ -140,16 +140,16 @@ internal class DeviceProxy : IComparable<DeviceProxy>
 
             if (UseSecureChannel && !MessageSecureChannel.IsInitialized)
             {
-                var secInit = SecureChannelVersion == SecureChannelVersion.V2
-                    ? new SecurityInitialization(MessageSecureChannel.ServerRandomNumber, SecureChannelVersion.V2)
+                var secInit = SecureChannelVersion == SecureChannelVersion.OSDP3
+                    ? new SecurityInitialization(MessageSecureChannel.ServerRandomNumber, SecureChannelVersion.OSDP3)
                     : new SecurityInitialization(MessageSecureChannel.ServerRandomNumber, IsDefaultKey);
                 return new OutgoingMessage(Address, MessageControl, secInit);
             }
 
             if (UseSecureChannel && !MessageSecureChannel.IsSecurityEstablished)
             {
-                var scrypt = SecureChannelVersion == SecureChannelVersion.V2
-                    ? new ServerCryptogramData(MessageSecureChannel.ServerCryptogram, SecureChannelVersion.V2)
+                var scrypt = SecureChannelVersion == SecureChannelVersion.OSDP3
+                    ? new ServerCryptogramData(MessageSecureChannel.ServerCryptogram, SecureChannelVersion.OSDP3)
                     : new ServerCryptogramData(MessageSecureChannel.ServerCryptogram, IsDefaultKey);
                 return new OutgoingMessage(Address, MessageControl, scrypt);
             }
@@ -208,23 +208,23 @@ internal class DeviceProxy : IComparable<DeviceProxy>
 
     internal void InitializeSecureChannel(byte[] payload, byte[] secureBlockData)
     {
-        if (SecureChannelVersion == SecureChannelVersion.V2)
+        if (SecureChannelVersion == SecureChannelVersion.OSDP3)
         {
-            // SC2 payload: cUID[8] + RndB[16] + cryptogram[32] = 56 bytes
+            // OSDP 3 payload: cUID[8] + RndB[16] + cryptogram[32] = 56 bytes
             if (payload == null || payload.Length < 56)
             {
                 throw new InvalidPayloadException(
-                    $"SC2 osdp_CCRYPT payload must be 56 bytes, received {payload?.Length ?? 0}");
+                    $"OSDP 3 osdp_CCRYPT payload must be 56 bytes, received {payload?.Length ?? 0}");
             }
 
             var cUID = payload.Take(8).ToArray();
             var clientRnd = payload.Skip(8).Take(16).ToArray();
             var clientCryptogram = payload.Skip(24).Take(32).ToArray();
-            ((SC2MessageSecureChannel)MessageSecureChannel).InitializeACU(clientRnd, clientCryptogram, cUID);
+            ((OSDP3MessageSecureChannel)MessageSecureChannel).InitializeACU(clientRnd, clientCryptogram, cUID);
             return;
         }
 
-        // SC1 payload: cUID[8] + clientRnd[8] + clientCryptogram[16] = 32 bytes
+        // OSDP 2 payload: cUID[8] + clientRnd[8] + clientCryptogram[16] = 32 bytes
         if (payload == null || payload.Length < 32)
         {
             throw new InvalidPayloadException(
@@ -263,13 +263,13 @@ internal class DeviceProxy : IComparable<DeviceProxy>
 internal interface IDeviceProxyFactory
 {
     DeviceProxy Create(byte address, bool useCrc, bool useSecureChannel, byte[] secureChannelKey = null,
-        SecureChannelVersion secureChannelVersion = SecureChannelVersion.V1);
+        SecureChannelVersion secureChannelVersion = SecureChannelVersion.OSDP2);
 }
 
 internal class DeviceProxyFactory : IDeviceProxyFactory
 {
     public DeviceProxy Create(
         byte address, bool useCrc, bool useSecureChannel, byte[] secureChannelKey = null,
-        SecureChannelVersion secureChannelVersion = SecureChannelVersion.V1)
+        SecureChannelVersion secureChannelVersion = SecureChannelVersion.OSDP2)
         => new DeviceProxy(address, useCrc, useSecureChannel, secureChannelKey, secureChannelVersion);
 }

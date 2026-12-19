@@ -4,28 +4,28 @@ using Microsoft.Extensions.Logging;
 namespace OSDP.Net.Messages.SecureChannel;
 
 /// <summary>
-/// Abstract base class for SC2 secure channel implementations.
+/// Abstract base class for OSDP 3 secure channel implementations.
 /// Uses AES-256 GCM for authenticated encryption instead of AES-128 CBC.
 /// </summary>
-internal abstract class SC2MessageSecureChannel : IMessageSecureChannel
+internal abstract class OSDP3MessageSecureChannel : IMessageSecureChannel
 {
     private byte[] _lastTag = Array.Empty<byte>();
 
     /// <summary>
-    /// Initializes a new SC2 message secure channel.
+    /// Initializes a new OSDP 3 message secure channel.
     /// </summary>
-    /// <param name="context">The SC2 security context holding session state.</param>
+    /// <param name="context">The OSDP 3 security context holding session state.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
-    protected SC2MessageSecureChannel(SC2SecurityContext context, ILoggerFactory loggerFactory = null)
+    protected OSDP3MessageSecureChannel(OSDP3SecurityContext context, ILoggerFactory loggerFactory = null)
     {
-        SC2Context = context;
+        OSDP3Context = context;
         Logger = loggerFactory?.CreateLogger(GetType());
     }
 
     /// <summary>
-    /// The SC2 security context.
+    /// The OSDP 3 security context.
     /// </summary>
-    protected SC2SecurityContext SC2Context { get; }
+    protected OSDP3SecurityContext OSDP3Context { get; }
 
     /// <summary>
     /// Optional logger instance.
@@ -33,22 +33,22 @@ internal abstract class SC2MessageSecureChannel : IMessageSecureChannel
     protected ILogger Logger { get; }
 
     /// <inheritdoc />
-    public bool IsSecurityEstablished => SC2Context.IsSecurityEstablished;
+    public bool IsSecurityEstablished => OSDP3Context.IsSecurityEstablished;
 
     /// <inheritdoc />
-    public bool IsInitialized => SC2Context.IsInitialized;
+    public bool IsInitialized => OSDP3Context.IsInitialized;
 
     /// <inheritdoc />
-    public byte[] ServerRandomNumber => SC2Context.ServerRandomNumber;
+    public byte[] ServerRandomNumber => OSDP3Context.ServerRandomNumber;
 
     /// <inheritdoc />
-    public byte[] ServerCryptogram => SC2Context.ServerCryptogram;
+    public byte[] ServerCryptogram => OSDP3Context.ServerCryptogram;
 
     /// <inheritdoc />
     public bool IsUsingDefaultKey => false;
 
     /// <inheritdoc />
-    public bool IsSecureChannelV2 => true;
+    public bool IsOSDP3 => true;
 
     /// <inheritdoc />
     public int AuthenticationTagSize => 16;
@@ -79,12 +79,12 @@ internal abstract class SC2MessageSecureChannel : IMessageSecureChannel
             return;
         }
 
-        var nonce = SC2Context.ComputeNonce();
+        var nonce = OSDP3Context.ComputeNonce();
         var tag = new byte[16];
-        SC2CryptoProvider.AesGcmEncrypt(SC2Context.SENC, nonce, payload,
+        OSDP3CryptoProvider.AesGcmEncrypt(OSDP3Context.SENC, nonce, payload,
             destination.Slice(0, payload.Length), tag, associatedData);
         _lastTag = tag;
-        SC2Context.IncrementCounter();
+        OSDP3Context.IncrementCounter();
     }
 
     /// <inheritdoc />
@@ -117,10 +117,10 @@ internal abstract class SC2MessageSecureChannel : IMessageSecureChannel
         var ciphertext = payload.AsSpan(0, ciphertextLength);
         var tag = payload.AsSpan(ciphertextLength, 16);
 
-        var nonce = SC2Context.ComputeNonce();
+        var nonce = OSDP3Context.ComputeNonce();
         var plaintext = new byte[ciphertextLength];
-        SC2CryptoProvider.AesGcmDecrypt(SC2Context.SENC, nonce, ciphertext, tag, plaintext, associatedData);
-        SC2Context.IncrementCounter();
+        OSDP3CryptoProvider.AesGcmDecrypt(OSDP3Context.SENC, nonce, ciphertext, tag, plaintext, associatedData);
+        OSDP3Context.IncrementCounter();
         _lastTag = tag.ToArray();
         return plaintext;
     }
@@ -128,7 +128,7 @@ internal abstract class SC2MessageSecureChannel : IMessageSecureChannel
     /// <inheritdoc />
     public ReadOnlySpan<byte> GenerateMac(ReadOnlySpan<byte> message, bool isIncoming)
     {
-        // For SC2, the GCM tag serves as the MAC. It was computed during
+        // For OSDP 3, the GCM tag serves as the MAC. It was computed during
         // the most recent EncodePayload or DecodePayload call.
         return _lastTag;
     }
@@ -136,32 +136,32 @@ internal abstract class SC2MessageSecureChannel : IMessageSecureChannel
     /// <inheritdoc />
     public void InitializeACU(byte[] clientRandomNumber, byte[] clientCryptogram)
     {
-        throw new NotSupportedException("Use the SC2-specific InitializeACU overload with cUID parameter.");
+        throw new NotSupportedException("Use the OSDP 3-specific InitializeACU overload with cUID parameter.");
     }
 
     /// <summary>
-    /// Initializes the ACU side of the SC2 handshake.
+    /// Initializes the ACU side of the OSDP 3 handshake.
     /// </summary>
     /// <param name="clientRandomNumber">The 16-byte client random number (RndB).</param>
     /// <param name="clientCryptogram">The 32-byte client cryptogram.</param>
     /// <param name="cUID">The 8-byte client unique identifier.</param>
     public void InitializeACU(byte[] clientRandomNumber, byte[] clientCryptogram, byte[] cUID)
     {
-        SC2Context.InitializeACU(clientRandomNumber, clientCryptogram, cUID);
+        OSDP3Context.InitializeACU(clientRandomNumber, clientCryptogram, cUID);
     }
 
     /// <inheritdoc />
-    public void ResetSecureChannelSession() => SC2Context.Reset();
+    public void ResetSecureChannelSession() => OSDP3Context.Reset();
 
     /// <inheritdoc />
     public void Establish(byte[] rmac)
     {
-        // SC2 does not use RMAC; delegate to parameterless Establish
+        // OSDP 3 does not use RMAC; delegate to parameterless Establish
         Establish();
     }
 
     /// <inheritdoc />
-    public void Establish() => SC2Context.Establish();
+    public void Establish() => OSDP3Context.Establish();
 
     /// <inheritdoc />
     public ReadOnlySpan<byte> PadTheData(ReadOnlySpan<byte> payload)

@@ -8,14 +8,14 @@ namespace OSDP.Net.Messages.SecureChannel;
 public enum SecureChannelVersion
 {
     /// <summary>
-    /// OSDP Secure Channel v1: AES-128 CBC with CBC-MAC
+    /// OSDP 2 secure channel: AES-128 CBC with CBC-MAC
     /// </summary>
-    V1 = 1,
+    OSDP2 = 1,
 
     /// <summary>
-    /// OSDP Secure Channel v2: AES-256 GCM with KMAC key derivation
+    /// OSDP 3 secure channel: AES-256 GCM with KMAC key derivation
     /// </summary>
-    V2 = 2
+    OSDP3 = 2
 }
 
 /// <summary>
@@ -119,18 +119,18 @@ public interface IMessageSecureChannel
     ReadOnlySpan<byte> PadTheData(ReadOnlySpan<byte> payload);
 
     /// <summary>
-    /// Indicates whether this channel uses Secure Channel v2 (AES-256 GCM).
+    /// Indicates whether this channel uses the OSDP 3 secure channel (AES-256 GCM).
     /// </summary>
-    bool IsSecureChannelV2 { get; }
+    bool IsOSDP3 { get; }
 
     /// <summary>
     /// The size of the authentication tag appended to secure messages.
-    /// 4 bytes for SC1 (truncated CBC-MAC), 16 bytes for SC2 (GCM tag).
+    /// 4 bytes for OSDP 2 (truncated CBC-MAC), 16 bytes for OSDP 3 (GCM tag).
     /// </summary>
     int AuthenticationTagSize { get; }
 
     /// <summary>
-    /// Establishes the secure channel without an RMAC (used by SC2 where
+    /// Establishes the secure channel without an RMAC (used by OSDP 3 where
     /// the initial nonce state is computed deterministically).
     /// </summary>
     void Establish();

@@ -203,7 +203,7 @@ namespace OSDP.Net.Messages
         /// <param name="secureChannelVersion">Version of the secure channel carrying the message.</param>
         /// <returns>The maximum number of payload bytes the message can carry.</returns>
         public static ushort CalculateMaximumMessageSize(ushort dataSize, bool isEncrypted = false,
-            ushort cryptoLength = 16, SecureChannelVersion secureChannelVersion = SecureChannelVersion.V1)
+            ushort cryptoLength = 16, SecureChannelVersion secureChannelVersion = SecureChannelVersion.OSDP2)
         {
             // 5-byte header, the message code and the CRC.
             const ushort clearTextDifference = 8;
@@ -215,15 +215,15 @@ namespace OSDP.Net.Messages
             // Version 2 (AES-256 GCM) adds a 2-byte security control block and a 16-byte
             // authentication tag, and carries the message code inside the ciphertext. Counted
             // separately from the cleartext overhead because GCM requires no padding.
-            const ushort encryptedDifferenceV2 = 5 + 2 + 1 + 2 + 16;
+            const ushort encryptedDifferenceOSDP3 = 5 + 2 + 1 + 2 + 16;
 
             if (!isEncrypted)
             {
                 return (ushort)(dataSize - clearTextDifference);
             }
 
-            return secureChannelVersion == SecureChannelVersion.V2
-                ? (ushort)(dataSize - encryptedDifferenceV2)
+            return secureChannelVersion == SecureChannelVersion.OSDP3
+                ? (ushort)(dataSize - encryptedDifferenceOSDP3)
                 : (ushort)(dataSize - (encryptedDifference + dataSize % cryptoLength));
         }
     }

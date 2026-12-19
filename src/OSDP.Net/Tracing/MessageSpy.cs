@@ -16,7 +16,7 @@ namespace OSDP.Net.Tracing;
 /// <summary>
 /// Provides functionality to parse and decode OSDP messages from raw byte data,
 /// tracking secure channel state for encrypted communications.
-/// Supports both SC1 (AES-128 CBC) and SC2 (AES-256 GCM) secure channels.
+/// Supports both OSDP 2 (AES-128 CBC) and OSDP 3 (AES-256 GCM) secure channels.
 /// </summary>
 public class MessageSpy
 {
@@ -24,22 +24,22 @@ public class MessageSpy
 
     private readonly byte[]? _securityKey;
 
-    // SC1 state
+    // OSDP 2 state
     private readonly SecurityContext _context;
     private readonly MessageSecureChannel _commandSpyChannel;
     private readonly MessageSecureChannel _replySpyChannel;
 
-    // SC2 state
-    private SC2SecurityContext? _sc2Context;
-    private SC2MessageSecureChannel? _sc2Channel;
-    private bool _isSC2;
+    // OSDP 3 state
+    private OSDP3SecurityContext? _osdp3Context;
+    private OSDP3MessageSecureChannel? _osdp3Channel;
+    private bool _isOSDP3;
     private byte[]? _rndA;
 
     /// <summary>
     /// Initializes a new instance of the MessageSpy class with an optional security key.
     /// </summary>
     /// <param name="securityKey">Optional encryption key for decrypting secure channel packets.
-    /// For SC1, this should be 16 bytes. For SC2, this should be 32 bytes.
+    /// For OSDP 2, this should be 16 bytes. For OSDP 3, this should be 32 bytes.
     /// If null, only non-encrypted packets can be fully parsed.</param>
     public MessageSpy(byte[]? securityKey = null)
     {
@@ -50,10 +50,10 @@ public class MessageSpy
     }
 
     private IMessageSecureChannel CommandChannel =>
-        _isSC2 && _sc2Channel != null ? _sc2Channel : _commandSpyChannel;
+        _isOSDP3 && _osdp3Channel != null ? _osdp3Channel : _commandSpyChannel;
 
     private IMessageSecureChannel ReplyChannel =>
-        _isSC2 && _sc2Channel != null ? _sc2Channel : _replySpyChannel;
+        _isOSDP3 && _osdp3Channel != null ? _osdp3Channel : _replySpyChannel;
 
     /// <summary>
     /// Retrieves the address byte from raw OSDP data without parsing the entire message.
@@ -136,28 +136,28 @@ public class MessageSpy
 
     private IncomingMessage HandleSessionChallenge(IncomingMessage command)
     {
-        // Reset SC2 state on new session
-        _sc2Context = null;
-        _sc2Channel = null;
+        // Reset OSDP 3 state on new session
+        _osdp3Context = null;
+        _osdp3Channel = null;
         _rndA = null;
 
-        // Detect SC2 from security key length (32 bytes for SC2, 16 bytes for SC1)
+        // Detect OSDP 3 from security key length (32 bytes for OSDP 3, 16 bytes for OSDP 2)
         if (_securityKey is { Length: 32 })
         {
-            _isSC2 = true;
+            _isOSDP3 = true;
             _rndA = (byte[])command.Payload.Clone();
             return command;
         }
 
-        // SC1 key derivation
-        _isSC2 = false;
+        // OSDP 2 key derivation
+        _isOSDP3 = false;
 
         // The osdp_CHLNG security block data byte is the authoritative indicator of which key the
         // session uses: 0x00 = well-known default key (SCBK-D), anything else = per-installation key
         // (SCBK). Record it so every subsequent secure message in this session reports the actual
         // wire key type rather than the key that happened to be supplied to the parser. This byte
-        // only carries key-type meaning for SC1; the SC2 osdp_CHLNG uses it as a version marker
-        // (0x02), which is why this runs after the SC2 early return above.
+        // only carries key-type meaning for OSDP 2; the OSDP 3 osdp_CHLNG uses it as a version marker
+        // (0x02), which is why this runs after the OSDP 3 early return above.
         if (command.SecureBlockData is { Length: > 0 })
         {
             bool isUsingDefaultKey = command.SecureBlockData[0] == 0x00;
@@ -180,20 +180,20 @@ public class MessageSpy
 
     private IncomingMessage HandleCCrypt(IncomingMessage reply)
     {
-        if (_isSC2 && _rndA != null && _securityKey is { Length: 32 })
+        if (_isOSDP3 && _rndA != null && _securityKey is { Length: 32 })
         {
             var payload = reply.Payload;
-            // SC2 CCRYPT payload: cUID(8) + RndB(16) + clientCryptogram(32) = 56 bytes
+            // OSDP 3 CCRYPT payload: cUID(8) + RndB(16) + clientCryptogram(32) = 56 bytes
             if (payload.Length == 56)
             {
                 var cUID = payload.AsSpan(0, 8).ToArray();
                 var rndB = payload.AsSpan(8, 16).ToArray();
 
-                _sc2Context = new SC2SecurityContext(_securityKey);
-                Array.Copy(_rndA, _sc2Context.ServerRandomNumber, _rndA.Length);
-                _sc2Context.ClientUID = cUID;
-                _sc2Context.DeriveSessionKeys(_rndA, rndB);
-                _sc2Channel = new SC2ACUMessageSecureChannel(_sc2Context);
+                _osdp3Context = new OSDP3SecurityContext(_securityKey);
+                Array.Copy(_rndA, _osdp3Context.ServerRandomNumber, _rndA.Length);
+                _osdp3Context.ClientUID = cUID;
+                _osdp3Context.DeriveSessionKeys(_rndA, rndB);
+                _osdp3Channel = new OSDP3ACUMessageSecureChannel(_osdp3Context);
             }
         }
 
@@ -202,13 +202,13 @@ public class MessageSpy
 
     private IncomingMessage HandleSCrypt(IncomingMessage command)
     {
-        if (_isSC2)
+        if (_isOSDP3)
         {
-            // SC2: no RMAC computation needed; session is established via counter/nonce
+            // OSDP 3: no RMAC computation needed; session is established via counter/nonce
             return command;
         }
 
-        // SC1 RMAC derivation
+        // OSDP 2 RMAC derivation
         var serverCryptogram = command.Payload;
         using var crypto = _context.CreateCypher(true, _context.SMac1);
         var intermediate = SecurityContext.GenerateKey(crypto, serverCryptogram);
@@ -219,9 +219,9 @@ public class MessageSpy
 
     private IncomingMessage HandleInitialRMac(IncomingMessage reply)
     {
-        if (_isSC2 && _sc2Context != null)
+        if (_isOSDP3 && _osdp3Context != null)
         {
-            _sc2Context.Establish();
+            _osdp3Context.Establish();
         }
         else
         {

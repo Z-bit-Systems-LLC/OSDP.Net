@@ -46,22 +46,22 @@ public static class SecurityBlock
     };
 
     /// <summary>
-    /// SC2 command (ACU -> PD); secure channel established and the command data
+    /// OSDP 3 command (ACU -> PD); secure channel established and the command data
     /// field is encrypted using AES-256 GCM (block type 0x27).
     /// </summary>
-    public static ReadOnlySpan<byte> CommandMessageWithDataSecurityV2 => new byte[]
+    public static ReadOnlySpan<byte> CommandMessageWithDataSecurityOSDP3 => new byte[]
     {
         0x02,
-        (byte)SecurityBlockType.CommandMessageWithDataSecurityV2
+        (byte)SecurityBlockType.CommandMessageWithDataSecurityOSDP3
     };
 
     /// <summary>
-    /// SC2 reply (PD -> ACU); secure channel established and the reply data
+    /// OSDP 3 reply (PD -> ACU); secure channel established and the reply data
     /// field is encrypted using AES-256 GCM (block type 0x28).
     /// </summary>
-    public static ReadOnlySpan<byte> ReplyMessageWithDataSecurityV2 => new byte[]
+    public static ReadOnlySpan<byte> ReplyMessageWithDataSecurityOSDP3 => new byte[]
     {
         0x02,
-        (byte)SecurityBlockType.ReplyMessageWithDataSecurityV2
+        (byte)SecurityBlockType.ReplyMessageWithDataSecurityOSDP3
     };
 }

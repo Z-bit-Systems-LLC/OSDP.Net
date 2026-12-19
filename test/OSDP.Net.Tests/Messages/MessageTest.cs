@@ -52,12 +52,12 @@ namespace OSDP.Net.Tests.Messages
         }
 
         [Test]
-        public void CalculateMaximumMessageSize_EncryptedSecureChannelV2()
+        public void CalculateMaximumMessageSize_EncryptedOSDP3()
         {
             // Arrange
             // Act
             ushort actual = Message.CalculateMaximumMessageSize(128, true,
-                secureChannelVersion: SecureChannelVersion.V2);
+                secureChannelVersion: SecureChannelVersion.OSDP3);
 
             // Assert
             // 5-byte header, 2-byte security block, the code byte inside the ciphertext, the CRC and
@@ -66,14 +66,14 @@ namespace OSDP.Net.Tests.Messages
         }
 
         [Test]
-        public void CalculateMaximumMessageSize_SecureChannelV2NotPaddedToBlockSize()
+        public void CalculateMaximumMessageSize_OSDP3NotPaddedToBlockSize()
         {
             // Arrange
             // Act
             // GCM handles arbitrary lengths, so a size that is not a whole number of blocks is not
             // rounded down the way version 1 rounds it.
             ushort actual = Message.CalculateMaximumMessageSize(129, true,
-                secureChannelVersion: SecureChannelVersion.V2);
+                secureChannelVersion: SecureChannelVersion.OSDP3);
 
             // Assert
             Assert.That(103, Is.EqualTo(actual));
@@ -85,7 +85,7 @@ namespace OSDP.Net.Tests.Messages
             // Arrange
             // Act
             ushort actual = Message.CalculateMaximumMessageSize(128,
-                secureChannelVersion: SecureChannelVersion.V2);
+                secureChannelVersion: SecureChannelVersion.OSDP3);
 
             // Assert
             Assert.That(120, Is.EqualTo(actual));

@@ -17,7 +17,7 @@ public sealed class CertificateAuthority
 
     /// <summary>
     /// The 32-byte seed for the built-in demonstration CA. This value is deliberately identical
-    /// to the well-known SC2 demo key so a single constant identifies all demo material; it must
+    /// to the well-known OSDP 3 demo key so a single constant identifies all demo material; it must
     /// never be used in production.
     /// </summary>
     public static readonly byte[] DemoSeed =

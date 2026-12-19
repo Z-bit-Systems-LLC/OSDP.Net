@@ -16,7 +16,7 @@ namespace OSDP.Net.Pairing;
 /// The native <c>System.Security.Cryptography.MLKem</c>/<c>MLDsa</c> types on .NET 10
 /// are platform-gated (Windows CNG PQC / OpenSSL 3.5+), so a single BouncyCastle code
 /// path keeps behavior — and the deterministic test vectors — identical everywhere.
-/// A native fast path can be added later following the SC2CryptoProvider pattern.
+/// A native fast path can be added later following the OSDP3CryptoProvider pattern.
 /// HKDF, HMAC and SHA-256 use the native framework implementations.
 /// </remarks>
 internal static class PairingCryptoProvider

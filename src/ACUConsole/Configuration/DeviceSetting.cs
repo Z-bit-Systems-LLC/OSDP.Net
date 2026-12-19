@@ -17,6 +17,6 @@ namespace ACUConsole.Configuration
 
         public byte[] SecureChannelKey { get; set; } = DefaultKey;
 
-        public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.V1;
+        public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.OSDP2;
     }
 }

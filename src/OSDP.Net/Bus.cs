@@ -129,10 +129,10 @@ namespace OSDP.Net
         /// <param name="useCrc">Use CRC for error checking</param>
         /// <param name="useSecureChannel">Use a secure channel to communicate</param>
         /// <param name="secureChannelKey">Set the secure channel key, default is used if not specified</param>
-        /// <param name="secureChannelVersion">The secure channel version (V1 or V2)</param>
+        /// <param name="secureChannelVersion">The secure channel version (OSDP2 or OSDP3)</param>
         /// <param name="skipConnectBackoff">When set, skip the offline back-off for this bounded window so a device already known to be present handshakes at poll speed</param>
         public void AddDevice(byte address, bool useCrc, bool useSecureChannel, byte[] secureChannelKey = null,
-            SecureChannelVersion secureChannelVersion = SecureChannelVersion.V1, TimeSpan? skipConnectBackoff = null)
+            SecureChannelVersion secureChannelVersion = SecureChannelVersion.OSDP2, TimeSpan? skipConnectBackoff = null)
         {
             var configuredDevices = _configuredDevices.ToImmutableSortedSet();
 

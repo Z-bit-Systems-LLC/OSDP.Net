@@ -104,9 +104,9 @@ public class Device : IDisposable
         try
         {
             var currentContextCount = _connectionContextCounter;
-            if (_deviceConfiguration.SecureChannelVersion == SecureChannelVersion.V2)
+            if (_deviceConfiguration.SecureChannelVersion == SecureChannelVersion.OSDP3)
             {
-                var channel = new SC2PdMessageSecureChannel(
+                var channel = new OSDP3PdMessageSecureChannel(
                     incomingConnection, _deviceConfiguration.SecurityKey,
                     _deviceConfiguration.Identification.ToBytes(), _loggerFactory)
                 {
@@ -170,7 +170,7 @@ public class Device : IDisposable
         }
     }
 
-    private async Task RunClientLoop(SC2PdMessageSecureChannel channel, IOsdpConnection connection, int contextCount)
+    private async Task RunClientLoop(OSDP3PdMessageSecureChannel channel, IOsdpConnection connection, int contextCount)
     {
         while (connection.IsOpen && !_cancellationTokenSource.Token.IsCancellationRequested)
         {
@@ -181,7 +181,7 @@ public class Device : IDisposable
             await channel.SendReply(reply);
 
             // Pairing just completed and its Result reply has now been sent. Activate the derived key
-            // on this running channel and switch it to full security so the ACU's next SC2 handshake
+            // on this running channel and switch it to full security so the ACU's next OSDP 3 handshake
             // uses the paired key — no reconnect required. Also update the configuration so a future
             // reconnect uses the paired key. Order matters: this must run after the Result is sent.
             if (_pendingPairedKey != null)
@@ -902,10 +902,10 @@ public class DeviceConfiguration : ICloneable
     public byte[] SecurityKey { get; set; } = SecurityContext.DefaultKey;
 
     /// <summary>
-    /// The secure channel version to use (V1 or V2).
-    /// SC2 requires a 32-byte key.
+    /// The secure channel version to use (OSDP2 or OSDP3).
+    /// OSDP 3 requires a 32-byte key.
     /// </summary>
-    public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.V1;
+    public SecureChannelVersion SecureChannelVersion { get; set; } = SecureChannelVersion.OSDP2;
 
     /// <summary>
     /// List of commands the PD will allow to be sent unsecured when a device is operating
@@ -920,9 +920,9 @@ public class DeviceConfiguration : ICloneable
 
     /// <summary>
     /// Optional asymmetric pairing configuration. When set, the device accepts the cleartext
-    /// osdp_PAIR exchange and, on success, derives a 32-byte SCBK for SC2. When left null (the
+    /// osdp_PAIR exchange and, on success, derives a 32-byte SCBK for OSDP 3. When left null (the
     /// default), the device behaves as a symmetric-only device and rejects pairing commands, so
-    /// pre-shared-key SC2 (and SC1) deployments are unaffected.
+    /// pre-shared-key OSDP 3 (and OSDP 2) deployments are unaffected.
     /// </summary>
     public Pairing.PairingConfiguration Pairing { get; set; }
 

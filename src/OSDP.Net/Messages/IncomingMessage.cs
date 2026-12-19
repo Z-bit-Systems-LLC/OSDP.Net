@@ -42,12 +42,12 @@ namespace OSDP.Net.Messages
                 SecureBlockData = data.Slice(MessageHeaderSize + 1, secureBlockSize - 2).ToArray();
             }
 
-            // SC2 established messages: command/reply byte is encrypted inside the ciphertext
-            bool isSC2Established = channel.IsSecureChannelV2 && HasSecureData && channel.IsSecurityEstablished;
-            IsSecureChannelV2 = channel.IsSecureChannelV2;
-            if (isSC2Established)
+            // OSDP 3 established messages: command/reply byte is encrypted inside the ciphertext
+            bool isOSDP3Established = channel.IsOSDP3 && HasSecureData && channel.IsSecurityEstablished;
+            IsOSDP3 = channel.IsOSDP3;
+            if (isOSDP3Established)
             {
-                // SC2: no clear Type byte in header; ciphertext starts right after SCB
+                // OSDP 3: no clear Type byte in header; ciphertext starts right after SCB
                 const int headerSize = 5; // SOM + ADDR + LEN(2) + CTRL
                 int ciphertextWithTagStart = headerSize + secureBlockSize;
                 int ciphertextWithTagLength = data.Length - ciphertextWithTagStart - replyMessageFooterSize;
@@ -61,7 +61,7 @@ namespace OSDP.Net.Messages
                 // DecodePayload handles GCM decryption and authentication validation
                 // Pass header bytes as AAD (Associated Authenticated Data) for GCM
                 var aad = data.Slice(0, ciphertextWithTagStart);
-                var decrypted = ((SC2MessageSecureChannel)channel).DecodePayload(ciphertextWithTag, aad);
+                var decrypted = ((OSDP3MessageSecureChannel)channel).DecodePayload(ciphertextWithTag, aad);
                 Type = decrypted[0];
                 Payload = decrypted.Length > 1
                     ? decrypted.AsSpan(1).ToArray()
@@ -72,7 +72,7 @@ namespace OSDP.Net.Messages
             }
             else
             {
-                // SC1 / non-secure / handshake: original parsing logic
+                // OSDP 2 / non-secure / handshake: original parsing logic
                 int messageLength = data.Length - (IsUsingCrc ? 6 : 5);
                 if (isSecureControlBlockPresent)
                 {
@@ -157,9 +157,9 @@ namespace OSDP.Net.Messages
         public bool IsSecureMessage => SecureSessionMessages.Contains(SecurityBlockType) && IsDataSecure;
 
         /// <summary>
-        /// Indicates whether the message was parsed using Secure Channel v2 (AES-256 GCM).
+        /// Indicates whether the message was parsed using the OSDP 3 secure channel (AES-256 GCM).
         /// </summary>
-        public bool IsSecureChannelV2 { get; }
+        public bool IsOSDP3 { get; }
 
         /// <summary>
         /// Indicates if the message has a valid MAC signature which was validated via
@@ -189,8 +189,8 @@ namespace OSDP.Net.Messages
         public bool HasSecureData =>
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurity ||
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurity ||
-            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurityV2 ||
-            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurityV2;
+            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurityOSDP3 ||
+            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurityOSDP3;
 
         /// <summary>
         /// Indicates whether the payload was successfully decrypted.
@@ -229,8 +229,8 @@ namespace OSDP.Net.Messages
         private bool IsDataSecure => Payload == null || Payload.Length == 0 ||
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurity ||
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurity ||
-            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurityV2 ||
-            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurityV2;
+            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurityOSDP3 ||
+            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurityOSDP3;
         
         private IEnumerable<byte> Mac { get; }
 
@@ -246,10 +246,10 @@ namespace OSDP.Net.Messages
             (byte)SecureChannel.SecurityBlockType.ReplyMessageWithNoDataSecurity,
             (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurity,
             (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurity,
-            (byte)SecureChannel.SecurityBlockType.CommandMessageWithNoDataSecurityV2,
-            (byte)SecureChannel.SecurityBlockType.ReplyMessageWithNoDataSecurityV2,
-            (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurityV2,
-            (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurityV2,
+            (byte)SecureChannel.SecurityBlockType.CommandMessageWithNoDataSecurityOSDP3,
+            (byte)SecureChannel.SecurityBlockType.ReplyMessageWithNoDataSecurityOSDP3,
+            (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurityOSDP3,
+            (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurityOSDP3,
         };
 
         /// <summary>

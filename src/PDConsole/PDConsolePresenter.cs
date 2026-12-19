@@ -78,9 +78,9 @@ namespace PDConsole
                     Address = _settings.Device.Address,
                     RequireSecurity = requireSecurity,
                     SecurityKey = securityKey,
-                    // Pairing derives a 32-byte SCBK, so it always targets SC2.
+                    // Pairing derives a 32-byte SCBK, so it always targets OSDP 3.
                     SecureChannelVersion = pairingMode
-                        ? SecureChannelVersion.V2
+                        ? SecureChannelVersion.OSDP3
                         : _settings.Security.SecureChannelVersion
                 };
 
@@ -459,7 +459,7 @@ namespace PDConsole
         }
 
         /// <summary>
-        /// Persists a pairing-derived SCBK, switches the PD to Secure/SC2 mode, and reports the paired
+        /// Persists a pairing-derived SCBK, switches the PD to Secure/OSDP 3 mode, and reports the paired
         /// ACU identity. Returns true once the key is stored so the PD confirms success to the ACU.
         /// </summary>
         private Task<bool> OnPairingScbkEstablished(OSDP.Net.Pairing.PairingResult result,
@@ -469,7 +469,7 @@ namespace PDConsole
             {
                 _settings.Security.SecureChannelKey = Convert.ToHexString(result.Scbk);
                 _settings.Security.SecureChannelMode = SecureChannelMode.Secure;
-                _settings.Security.SecureChannelVersion = SecureChannelVersion.V2;
+                _settings.Security.SecureChannelVersion = SecureChannelVersion.OSDP3;
 
                 if (!string.IsNullOrWhiteSpace(_currentSettingsFilePath))
                 {
@@ -481,14 +481,14 @@ namespace PDConsole
                 AddPairingHistoryEntry("Asymmetric Pairing",
                     $"Paired with {identity.Manufacturer} {identity.Model} (S/N {identity.SerialNumber}).\n" +
                     $"Certificate thumbprint: {thumbprint}\n" +
-                    "SC2 key established; secure channel activating in place.");
+                    "OSDP 3 key established; secure channel activating in place.");
 
                 // Refresh the status line (Security -> Secure) via StatusChanged.
-                StatusChanged?.Invoke(this, $"Paired with {identity.Manufacturer} {identity.Model}; SC2 active.");
+                StatusChanged?.Invoke(this, $"Paired with {identity.Manufacturer} {identity.Model}; OSDP 3 active.");
 
-                // No restart required: the running SC2 channel activates the derived key in place
+                // No restart required: the running OSDP 3 channel activates the derived key in place
                 // (deterministically, right after the pairing Result reply is sent), so the ACU's
-                // subsequent SC2 handshake uses the paired key. Persisting the settings above simply
+                // subsequent OSDP 3 handshake uses the paired key. Persisting the settings above simply
                 // ensures a future cold start comes up in Secure mode with the same key.
                 return Task.FromResult(true);
             }
@@ -528,8 +528,8 @@ namespace PDConsole
         /// </summary>
         private static (bool RequireSecurity, byte[] SecurityKey) ResolveSecurity(SecuritySettings security)
         {
-            bool isV2 = security.SecureChannelVersion == SecureChannelVersion.V2;
-            byte[] defaultKey = isV2 ? SecuritySettings.DefaultSC2Key : SecuritySettings.DefaultKey;
+            bool isOSDP3 = security.SecureChannelVersion == SecureChannelVersion.OSDP3;
+            byte[] defaultKey = isOSDP3 ? SecuritySettings.DefaultOSDP3Key : SecuritySettings.DefaultKey;
 
             switch (security.SecureChannelMode)
             {
@@ -537,12 +537,12 @@ namespace PDConsole
                     return (true, defaultKey);
 
                 case SecureChannelMode.Secure:
-                    return (true, ParseSecureChannelKey(security.SecureChannelKey, isV2));
+                    return (true, ParseSecureChannelKey(security.SecureChannelKey, isOSDP3));
 
                 case SecureChannelMode.Pairing:
                     // Pairing runs in cleartext; the placeholder key is unused until the exchange
                     // derives the real 32-byte SCBK and the mode switches to Secure.
-                    return (false, SecuritySettings.DefaultSC2Key);
+                    return (false, SecuritySettings.DefaultOSDP3Key);
 
                 case SecureChannelMode.ClearText:
                 default:
@@ -550,7 +550,7 @@ namespace PDConsole
             }
         }
 
-        private static byte[] ParseSecureChannelKey(string hexKey, bool isV2)
+        private static byte[] ParseSecureChannelKey(string hexKey, bool isOSDP3)
         {
             var cleaned = (hexKey ?? string.Empty).Replace(" ", "").Replace("-", "");
 
@@ -564,7 +564,7 @@ namespace PDConsole
                 throw new InvalidOperationException("Secure channel key must be a valid hex string.");
             }
 
-            int expectedLength = isV2 ? 32 : 16;
+            int expectedLength = isOSDP3 ? 32 : 16;
             if (key.Length != expectedLength)
             {
                 throw new InvalidOperationException(

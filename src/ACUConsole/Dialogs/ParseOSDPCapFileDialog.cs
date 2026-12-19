@@ -61,7 +61,7 @@ namespace ACUConsole.Dialogs
 
                 if (keyTextField.Text != null && keyTextField.Text.Length != 32 && keyTextField.Text.Length != 64)
                 {
-                    MessageBox.ErrorQuery(app, "Error", "Key must be 32 hex chars (SC1) or 64 hex chars (SC2)!", "OK");
+                    MessageBox.ErrorQuery(app, "Error", "Key must be 32 hex chars (OSDP 2) or 64 hex chars (OSDP 3)!", "OK");
                     return;
                 }
 

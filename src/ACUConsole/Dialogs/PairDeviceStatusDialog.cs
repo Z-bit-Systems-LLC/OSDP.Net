@@ -52,7 +52,7 @@ namespace ACUConsole.Dialogs
                     await pairFunc(handle);
                     app.Invoke(() =>
                     {
-                        handle.ShowResult("Paired — SC2 secure channel establishing", 1.0);
+                        handle.ShowResult("Paired — OSDP 3 secure channel establishing", 1.0);
                         closeButton.Text = "Close";
                         completionSource.TrySetResult(true);
                     });

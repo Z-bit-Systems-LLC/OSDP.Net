@@ -12,9 +12,9 @@ namespace OSDP.Net.Tests.Tracing;
 
 [TestFixture]
 [Category("Unit")]
-public class MessageSpySC2Test
+public class MessageSpyOSDP3Test
 {
-    // Test vectors matching SC2MessageTest
+    // Test vectors matching OSDP3MessageTest
     private static readonly byte[] TestSCBK = HexToBytes(
         "303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F");
 
@@ -22,7 +22,7 @@ public class MessageSpySC2Test
     private static readonly byte[] TestRndB = HexToBytes("B0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF");
     private static readonly byte[] TestCUID = HexToBytes("C0C1C2C3C4C5C6C7");
 
-    // Encrypted test vectors (from SC2MessageTest)
+    // Encrypted test vectors (from OSDP3MessageTest)
     private static readonly byte[] Counter0TXEncrypted = HexToBytes(
         "53001A000D021780198CBFBF8DEAE07AF582C05744F9890EFF00");
 
@@ -48,7 +48,7 @@ public class MessageSpySC2Test
     }
 
     /// <summary>
-    /// Runs the full SC2 handshake on a MessageSpy and returns it ready for encrypted messages.
+    /// Runs the full OSDP 3 handshake on a MessageSpy and returns it ready for encrypted messages.
     /// </summary>
     private static MessageSpy CreateHandshakedSpy()
     {
@@ -56,12 +56,12 @@ public class MessageSpySC2Test
 
         // Step 1: CHLNG (ACU → PD)
         var chlngPacket = BuildHandshakePacket(0x00, 0,
-            new SecurityInitialization(TestRndA, SecureChannelVersion.V2));
+            new SecurityInitialization(TestRndA, SecureChannelVersion.OSDP3));
         spy.ParseCommand(chlngPacket);
 
         // Step 2: CCRYPT (PD → ACU)
-        // Compute the client cryptogram using a temporary SC2 context
-        var tempContext = new SC2SecurityContext(TestSCBK);
+        // Compute the client cryptogram using a temporary OSDP 3 context
+        var tempContext = new OSDP3SecurityContext(TestSCBK);
         tempContext.DeriveSessionKeys(TestRndA, TestRndB);
         var clientCryptogram = tempContext.ComputeCryptogram(TestRndA, TestRndB);
         var ccryptPacket = BuildHandshakePacket(0x80, 0,
@@ -71,7 +71,7 @@ public class MessageSpySC2Test
         // Step 3: SCRYPT (ACU → PD)
         var serverCryptogram = tempContext.ComputeCryptogram(TestRndB, TestRndA);
         var scryptPacket = BuildHandshakePacket(0x00, 1,
-            new ServerCryptogramData(serverCryptogram, SecureChannelVersion.V2));
+            new ServerCryptogramData(serverCryptogram, SecureChannelVersion.OSDP3));
         spy.ParseCommand(scryptPacket);
 
         // Step 4: RMAC_I (PD → ACU)
@@ -83,38 +83,38 @@ public class MessageSpySC2Test
     }
 
     [Test]
-    public void Constructor_WithSC2Key_ShouldCreateInstance()
+    public void Constructor_WithOSDP3Key_ShouldCreateInstance()
     {
         var spy = new MessageSpy(TestSCBK);
         Assert.That(spy, Is.Not.Null);
     }
 
     [Test]
-    public void SC2Handshake_CHLNG_ShouldDetectSC2()
+    public void OSDP3Handshake_CHLNG_ShouldDetectOSDP3()
     {
         var spy = new MessageSpy(TestSCBK);
         var chlngPacket = BuildHandshakePacket(0x00, 0,
-            new SecurityInitialization(TestRndA, SecureChannelVersion.V2));
+            new SecurityInitialization(TestRndA, SecureChannelVersion.OSDP3));
 
         var message = spy.ParseCommand(chlngPacket);
 
         Assert.That((CommandType)message.Type, Is.EqualTo(CommandType.SessionChallenge));
-        // SC2 CHLNG has 16-byte RndA payload
+        // OSDP 3 CHLNG has 16-byte RndA payload
         Assert.That(message.Payload.Length, Is.EqualTo(16));
     }
 
     [Test]
-    public void SC2Handshake_CCRYPT_ShouldParseCorrectly()
+    public void OSDP3Handshake_CCRYPT_ShouldParseCorrectly()
     {
         var spy = new MessageSpy(TestSCBK);
 
         // CHLNG first
         var chlngPacket = BuildHandshakePacket(0x00, 0,
-            new SecurityInitialization(TestRndA, SecureChannelVersion.V2));
+            new SecurityInitialization(TestRndA, SecureChannelVersion.OSDP3));
         spy.ParseCommand(chlngPacket);
 
         // CCRYPT
-        var tempContext = new SC2SecurityContext(TestSCBK);
+        var tempContext = new OSDP3SecurityContext(TestSCBK);
         tempContext.DeriveSessionKeys(TestRndA, TestRndB);
         var clientCryptogram = tempContext.ComputeCryptogram(TestRndA, TestRndB);
         var ccryptPacket = BuildHandshakePacket(0x80, 0,
@@ -123,12 +123,12 @@ public class MessageSpySC2Test
         var message = spy.ParseReply(ccryptPacket);
 
         Assert.That((ReplyType)message.Type, Is.EqualTo(ReplyType.CrypticData));
-        // SC2 CCRYPT: cUID(8) + RndB(16) + clientCryptogram(32) = 56 bytes
+        // OSDP 3 CCRYPT: cUID(8) + RndB(16) + clientCryptogram(32) = 56 bytes
         Assert.That(message.Payload.Length, Is.EqualTo(56));
     }
 
     [Test]
-    public void SC2_AfterHandshake_DecryptsEncryptedPoll()
+    public void OSDP3_AfterHandshake_DecryptsEncryptedPoll()
     {
         var spy = CreateHandshakedSpy();
 
@@ -148,7 +148,7 @@ public class MessageSpySC2Test
     }
 
     [Test]
-    public void SC2_AfterHandshake_DecryptsEncryptedAck()
+    public void OSDP3_AfterHandshake_DecryptsEncryptedAck()
     {
         var spy = CreateHandshakedSpy();
 
@@ -172,7 +172,7 @@ public class MessageSpySC2Test
     }
 
     [Test]
-    public void SC2_FullSequence_DecryptsMultiplePackets()
+    public void OSDP3_FullSequence_DecryptsMultiplePackets()
     {
         var spy = CreateHandshakedSpy();
 
@@ -194,7 +194,7 @@ public class MessageSpySC2Test
     }
 
     [Test]
-    public void SC2_ParsePacket_AutoDetectsDirectionAndDecrypts()
+    public void OSDP3_ParsePacket_AutoDetectsDirectionAndDecrypts()
     {
         var spy = CreateHandshakedSpy();
 
@@ -207,7 +207,7 @@ public class MessageSpySC2Test
     }
 
     [Test]
-    public void SC2_TryParsePacket_ReturnsTrue()
+    public void OSDP3_TryParsePacket_ReturnsTrue()
     {
         var spy = CreateHandshakedSpy();
 
@@ -217,17 +217,17 @@ public class MessageSpySC2Test
     }
 
     [Test]
-    public void SC2_WithoutKey_DoesNotCrash()
+    public void OSDP3_WithoutKey_DoesNotCrash()
     {
-        // SC2 handshake without the correct key — spy should handle gracefully
+        // OSDP 3 handshake without the correct key — spy should handle gracefully
         var spy = new MessageSpy(); // no key
 
         var chlngPacket = BuildHandshakePacket(0x00, 0,
-            new SecurityInitialization(TestRndA, SecureChannelVersion.V2));
+            new SecurityInitialization(TestRndA, SecureChannelVersion.OSDP3));
         spy.ParseCommand(chlngPacket);
 
-        // CCRYPT without SC2 key derivation (key is null, so SC2 channel won't be created)
-        var tempContext = new SC2SecurityContext(TestSCBK);
+        // CCRYPT without OSDP 3 key derivation (key is null, so OSDP 3 channel won't be created)
+        var tempContext = new OSDP3SecurityContext(TestSCBK);
         tempContext.DeriveSessionKeys(TestRndA, TestRndB);
         var clientCryptogram = tempContext.ComputeCryptogram(TestRndA, TestRndB);
         var ccryptPacket = BuildHandshakePacket(0x80, 0,
@@ -235,13 +235,13 @@ public class MessageSpySC2Test
         spy.ParseReply(ccryptPacket);
 
         // Without a key, TryParsePacket still succeeds but the payload won't be decrypted
-        // (falls through to SC1 path which parses the packet structure without decryption)
+        // (falls through to OSDP 2 path which parses the packet structure without decryption)
         Assert.That(spy.TryParsePacket(Counter0TXEncrypted, out var packet), Is.True);
         Assert.That(packet, Is.Not.Null);
     }
 
     [Test]
-    public void SC2_SessionReset_HandlesNewHandshake()
+    public void OSDP3_SessionReset_HandlesNewHandshake()
     {
         var spy = CreateHandshakedSpy();
 
@@ -253,7 +253,7 @@ public class MessageSpySC2Test
         var newRndA = HexToBytes("1011121314151617181920212223242526");
         // Just verify it doesn't crash
         var chlngPacket = BuildHandshakePacket(0x00, 0,
-            new SecurityInitialization(newRndA.Take(16).ToArray(), SecureChannelVersion.V2));
+            new SecurityInitialization(newRndA.Take(16).ToArray(), SecureChannelVersion.OSDP3));
         var chlngResult = spy.ParseCommand(chlngPacket);
         Assert.That((CommandType)chlngResult.Type, Is.EqualTo(CommandType.SessionChallenge));
     }
