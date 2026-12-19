@@ -35,6 +35,14 @@
     </ItemGroup>
 
     <ItemGroup>
+      <!-- Terminal.Gui (10.0.11) and apache.log4net.Extensions.Logging (2.0.0) only set minimum
+           versions for these packages; lift them to the version the rest of the solution uses. -->
+      <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
+      <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+      <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
+    </ItemGroup>
+
+    <ItemGroup>
       <None Update="log4net.config">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>
