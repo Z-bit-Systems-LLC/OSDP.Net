@@ -8,6 +8,10 @@ namespace OSDP.Net.Pairing;
 /// certificate (<see cref="CredentialTypeCertificate"/>) or a thumbprint reference
 /// (<see cref="CredentialTypeThumbprint"/>).
 /// </summary>
+/// <remarks>
+/// Parsing accepts only canonical CBOR with nothing after the body; any deviation throws
+/// <see cref="FormatException"/>.
+/// </remarks>
 internal static class PairingMessages
 {
     internal const byte TypeMessage1 = 0x01;
@@ -58,139 +62,134 @@ internal static class PairingMessages
     internal static byte[] EncodeMessage1(byte[] nonceA, byte[] ephemeralPublicKey, int credentialType,
         byte[] credential)
     {
-        var body = new CborLite.Writer()
-            .WriteArrayHeader(6)
-            .WriteUInt(ProtocolVersion)
-            .WriteUInt(CipherSuite)
-            .WriteByteString(nonceA)
-            .WriteByteString(ephemeralPublicKey)
-            .WriteUInt((ulong)credentialType)
-            .WriteByteString(credential)
-            .ToArray();
-        return Prefix(TypeMessage1, body);
+        var writer = PairingCbor.CreateWriter();
+        writer.WriteStartArray(6);
+        writer.WriteUInt32(ProtocolVersion);
+        writer.WriteUInt32(CipherSuite);
+        writer.WriteByteString(nonceA);
+        writer.WriteByteString(ephemeralPublicKey);
+        writer.WriteUInt32(checked((uint)credentialType));
+        writer.WriteByteString(credential);
+        writer.WriteEndArray();
+        return Prefix(TypeMessage1, writer.Encode());
     }
 
-    internal static Message1 ParseMessage1(byte[] wire)
-    {
-        var reader = ReaderFor(wire, TypeMessage1);
-        if (reader.ReadArrayHeader() != 6)
+    internal static Message1 ParseMessage1(byte[] wire) =>
+        PairingCbor.Decode(Body(wire, TypeMessage1), reader =>
         {
-            throw new FormatException("Pairing message 1 must be a 6-element array.");
-        }
-
-        return new Message1
-        {
-            Version = (int)reader.ReadUInt(),
-            Suite = (int)reader.ReadUInt(),
-            NonceA = reader.ReadByteString(),
-            EphemeralPublicKey = reader.ReadByteString(),
-            CredentialType = (int)reader.ReadUInt(),
-            Credential = reader.ReadByteString(),
-            WireBytes = wire
-        };
-    }
+            reader.ReadArrayStart(6, "Pairing message 1");
+            var message = new Message1
+            {
+                Version = reader.ReadNonNegativeInt32(),
+                Suite = reader.ReadNonNegativeInt32(),
+                NonceA = reader.ReadByteString(),
+                EphemeralPublicKey = reader.ReadByteString(),
+                CredentialType = reader.ReadNonNegativeInt32(),
+                Credential = reader.ReadByteString(),
+                WireBytes = wire
+            };
+            reader.ReadEndArray();
+            return message;
+        });
 
     internal static byte[] EncodeMessage2Core(byte[] nonceP, byte[] ciphertext, int credentialType, byte[] credential)
     {
-        return new CborLite.Writer()
-            .WriteArrayHeader(4)
-            .WriteByteString(nonceP)
-            .WriteByteString(ciphertext)
-            .WriteUInt((ulong)credentialType)
-            .WriteByteString(credential)
-            .ToArray();
+        var writer = PairingCbor.CreateWriter();
+        writer.WriteStartArray(4);
+        writer.WriteByteString(nonceP);
+        writer.WriteByteString(ciphertext);
+        writer.WriteUInt32(checked((uint)credentialType));
+        writer.WriteByteString(credential);
+        writer.WriteEndArray();
+        return writer.Encode();
     }
 
     internal static byte[] EncodeMessage2(byte[] coreBytes, byte[] signatureP, byte[] macP)
     {
-        var body = new CborLite.Writer()
-            .WriteArrayHeader(3)
-            .WriteByteString(coreBytes)
-            .WriteByteString(signatureP)
-            .WriteByteString(macP)
-            .ToArray();
-        return Prefix(TypeMessage2, body);
+        var writer = PairingCbor.CreateWriter();
+        writer.WriteStartArray(3);
+        writer.WriteByteString(coreBytes);
+        writer.WriteByteString(signatureP);
+        writer.WriteByteString(macP);
+        writer.WriteEndArray();
+        return Prefix(TypeMessage2, writer.Encode());
     }
 
     internal static Message2 ParseMessage2(byte[] wire)
     {
-        var reader = ReaderFor(wire, TypeMessage2);
-        if (reader.ReadArrayHeader() != 3)
+        var (coreBytes, signatureP, macP) = PairingCbor.Decode(Body(wire, TypeMessage2), reader =>
         {
-            throw new FormatException("Pairing message 2 must be a 3-element array.");
-        }
+            reader.ReadArrayStart(3, "Pairing message 2");
+            var core = reader.ReadByteString();
+            var signature = reader.ReadByteString();
+            var mac = reader.ReadByteString();
+            reader.ReadEndArray();
+            return (core, signature, mac);
+        });
 
-        var coreBytes = reader.ReadByteString();
-        var signatureP = reader.ReadByteString();
-        var macP = reader.ReadByteString();
-
-        var coreReader = new CborLite.Reader(coreBytes);
-        if (coreReader.ReadArrayHeader() != 4)
+        return PairingCbor.Decode(coreBytes, reader =>
         {
-            throw new FormatException("Pairing message 2 core must be a 4-element array.");
-        }
-
-        return new Message2
-        {
-            CoreBytes = coreBytes,
-            NonceP = coreReader.ReadByteString(),
-            Ciphertext = coreReader.ReadByteString(),
-            CredentialType = (int)coreReader.ReadUInt(),
-            Credential = coreReader.ReadByteString(),
-            SignatureP = signatureP,
-            MacP = macP
-        };
+            reader.ReadArrayStart(4, "Pairing message 2 core");
+            var message = new Message2
+            {
+                CoreBytes = coreBytes,
+                NonceP = reader.ReadByteString(),
+                Ciphertext = reader.ReadByteString(),
+                CredentialType = reader.ReadNonNegativeInt32(),
+                Credential = reader.ReadByteString(),
+                SignatureP = signatureP,
+                MacP = macP
+            };
+            reader.ReadEndArray();
+            return message;
+        });
     }
 
     internal static byte[] EncodeMessage3(byte[] signatureA, byte[] macA)
     {
-        var body = new CborLite.Writer()
-            .WriteArrayHeader(2)
-            .WriteByteString(signatureA)
-            .WriteByteString(macA)
-            .ToArray();
-        return Prefix(TypeMessage3, body);
+        var writer = PairingCbor.CreateWriter();
+        writer.WriteStartArray(2);
+        writer.WriteByteString(signatureA);
+        writer.WriteByteString(macA);
+        writer.WriteEndArray();
+        return Prefix(TypeMessage3, writer.Encode());
     }
 
-    internal static Message3 ParseMessage3(byte[] wire)
-    {
-        var reader = ReaderFor(wire, TypeMessage3);
-        if (reader.ReadArrayHeader() != 2)
+    internal static Message3 ParseMessage3(byte[] wire) =>
+        PairingCbor.Decode(Body(wire, TypeMessage3), reader =>
         {
-            throw new FormatException("Pairing message 3 must be a 2-element array.");
-        }
-
-        return new Message3
-        {
-            SignatureA = reader.ReadByteString(),
-            MacA = reader.ReadByteString()
-        };
-    }
+            reader.ReadArrayStart(2, "Pairing message 3");
+            var message = new Message3
+            {
+                SignatureA = reader.ReadByteString(),
+                MacA = reader.ReadByteString()
+            };
+            reader.ReadEndArray();
+            return message;
+        });
 
     internal static byte[] EncodeResult(PairingStatus status, byte[] mac)
     {
-        var body = new CborLite.Writer()
-            .WriteArrayHeader(2)
-            .WriteUInt((byte)status)
-            .WriteByteString(mac ?? Array.Empty<byte>())
-            .ToArray();
-        return Prefix(TypeResult, body);
+        var writer = PairingCbor.CreateWriter();
+        writer.WriteStartArray(2);
+        writer.WriteUInt32((byte)status);
+        writer.WriteByteString(mac ?? Array.Empty<byte>());
+        writer.WriteEndArray();
+        return Prefix(TypeResult, writer.Encode());
     }
 
-    internal static ResultMessage ParseResult(byte[] wire)
-    {
-        var reader = ReaderFor(wire, TypeResult);
-        if (reader.ReadArrayHeader() != 2)
+    internal static ResultMessage ParseResult(byte[] wire) =>
+        PairingCbor.Decode(Body(wire, TypeResult), reader =>
         {
-            throw new FormatException("Pairing result must be a 2-element array.");
-        }
-
-        return new ResultMessage
-        {
-            Status = (PairingStatus)(byte)reader.ReadUInt(),
-            Mac = reader.ReadByteString()
-        };
-    }
+            reader.ReadArrayStart(2, "Pairing result");
+            var message = new ResultMessage
+            {
+                Status = (PairingStatus)checked((byte)reader.ReadUInt32()),
+                Mac = reader.ReadByteString()
+            };
+            reader.ReadEndArray();
+            return message;
+        });
 
     private static byte[] Prefix(byte type, byte[] body)
     {
@@ -200,15 +199,13 @@ internal static class PairingMessages
         return wire;
     }
 
-    private static CborLite.Reader ReaderFor(byte[] wire, byte expectedType)
+    private static ReadOnlyMemory<byte> Body(byte[] wire, byte expectedType)
     {
         if (wire == null || wire.Length < 1 || wire[0] != expectedType)
         {
             throw new FormatException($"Expected pairing message type 0x{expectedType:X2}.");
         }
 
-        var body = new byte[wire.Length - 1];
-        Buffer.BlockCopy(wire, 1, body, 0, body.Length);
-        return new CborLite.Reader(body);
+        return new ReadOnlyMemory<byte>(wire, 1, wire.Length - 1);
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Formats.Cbor;
 using System.Text;
 
 namespace OSDP.Net.Pairing;
@@ -74,10 +75,12 @@ public sealed class C509Certificate
     /// </summary>
     public byte[] Encode()
     {
-        var writer = new CborLite.Writer().WriteArrayHeader(2);
+        var writer = PairingCbor.CreateWriter();
+        writer.WriteStartArray(2);
         WriteTbs(writer);
         writer.WriteByteString(Signature);
-        return writer.ToArray();
+        writer.WriteEndArray();
+        return writer.Encode();
     }
 
     /// <summary>
@@ -107,18 +110,25 @@ public sealed class C509Certificate
     /// <summary>Parses a certificate from its canonical CBOR encoding.</summary>
     /// <param name="data">The encoded certificate bytes.</param>
     /// <returns>The decoded certificate.</returns>
-    /// <exception cref="FormatException">Thrown when the encoding is malformed.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="data"/> is null.</exception>
+    /// <exception cref="FormatException">
+    /// Thrown when the encoding is malformed or not canonical, or bytes follow the certificate.
+    /// </exception>
     public static C509Certificate Decode(byte[] data)
     {
-        var reader = new CborLite.Reader(data);
-        if (reader.ReadArrayHeader() != 2)
+        if (data == null)
         {
-            throw new FormatException("C.509 certificate must be a 2-element array.");
+            throw new ArgumentNullException(nameof(data));
         }
 
-        var (serialNumber, issuer, notBefore, notAfter, subject, publicKey) = ReadTbs(reader);
-        var signature = reader.ReadByteString();
-        return new C509Certificate(serialNumber, issuer, notBefore, notAfter, subject, publicKey, signature);
+        return PairingCbor.Decode(data, reader =>
+        {
+            reader.ReadArrayStart(2, "C.509 certificate");
+            var (serialNumber, issuer, notBefore, notAfter, subject, publicKey) = ReadTbs(reader);
+            var signature = reader.ReadByteString();
+            reader.ReadEndArray();
+            return new C509Certificate(serialNumber, issuer, notBefore, notAfter, subject, publicKey, signature);
+        });
     }
 
     internal static C509Certificate Create(byte[] serialNumber, string issuer, long notBefore, long notAfter,
@@ -127,6 +137,17 @@ public sealed class C509Certificate
         if (serialNumber == null || serialNumber.Length != SerialNumberSize)
         {
             throw new ArgumentException($"Serial number must be {SerialNumberSize} bytes.", nameof(serialNumber));
+        }
+
+        // The validity window is encoded as CBOR unsigned integers, so it cannot start before 1970.
+        if (notBefore < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(notBefore), "Validity cannot start before the Unix epoch.");
+        }
+
+        if (notAfter < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(notAfter), "Validity cannot end before the Unix epoch.");
         }
 
         var unsigned = new C509Certificate(serialNumber, issuer, notBefore, notAfter, subject, subjectPublicKey,
@@ -146,38 +167,41 @@ public sealed class C509Certificate
 
     private byte[] EncodeTbs()
     {
-        var writer = new CborLite.Writer();
+        var writer = PairingCbor.CreateWriter();
         WriteTbs(writer);
-        return writer.ToArray();
+        return writer.Encode();
     }
 
-    private void WriteTbs(CborLite.Writer writer)
+    private void WriteTbs(CborWriter writer)
     {
-        writer.WriteArrayHeader(8)
-            .WriteUInt(CurrentVersion)
-            .WriteByteString(SerialNumber)
-            .WriteTextString(Issuer)
-            .WriteArrayHeader(2)
-            .WriteUInt((ulong)NotBefore)
-            .WriteUInt((ulong)NotAfter)
-            .WriteArrayHeader(3)
-            .WriteTextString(Subject.Manufacturer)
-            .WriteTextString(Subject.Model)
-            .WriteTextString(Subject.SerialNumber)
-            .WriteUInt(AlgorithmMLDsa44)
-            .WriteByteString(PublicKey)
-            .WriteUInt(AlgorithmMLDsa44);
+        writer.WriteStartArray(8);
+        writer.WriteUInt32(CurrentVersion);
+        writer.WriteByteString(SerialNumber);
+        writer.WriteTextString(Issuer);
+
+        writer.WriteStartArray(2);
+        writer.WriteUInt64(checked((ulong)NotBefore));
+        writer.WriteUInt64(checked((ulong)NotAfter));
+        writer.WriteEndArray();
+
+        writer.WriteStartArray(3);
+        writer.WriteTextString(Subject.Manufacturer);
+        writer.WriteTextString(Subject.Model);
+        writer.WriteTextString(Subject.SerialNumber);
+        writer.WriteEndArray();
+
+        writer.WriteUInt32(AlgorithmMLDsa44);
+        writer.WriteByteString(PublicKey);
+        writer.WriteUInt32(AlgorithmMLDsa44);
+        writer.WriteEndArray();
     }
 
     private static (byte[] serialNumber, string issuer, long notBefore, long notAfter, DeviceIdentity subject, byte[]
-        publicKey) ReadTbs(CborLite.Reader reader)
+        publicKey) ReadTbs(CborReader reader)
     {
-        if (reader.ReadArrayHeader() != 8)
-        {
-            throw new FormatException("C.509 to-be-signed content must be an 8-element array.");
-        }
+        reader.ReadArrayStart(8, "C.509 to-be-signed content");
 
-        if (reader.ReadUInt() != CurrentVersion)
+        if (reader.ReadUInt32() != CurrentVersion)
         {
             throw new FormatException("Unsupported C.509 certificate version.");
         }
@@ -185,24 +209,19 @@ public sealed class C509Certificate
         var serialNumber = reader.ReadByteString();
         var issuer = reader.ReadTextString();
 
-        if (reader.ReadArrayHeader() != 2)
-        {
-            throw new FormatException("C.509 validity must be a 2-element array.");
-        }
+        reader.ReadArrayStart(2, "C.509 validity");
+        var notBefore = reader.ReadNonNegativeInt64();
+        var notAfter = reader.ReadNonNegativeInt64();
+        reader.ReadEndArray();
 
-        var notBefore = (long)reader.ReadUInt();
-        var notAfter = (long)reader.ReadUInt();
-
-        if (reader.ReadArrayHeader() != 3)
-        {
-            throw new FormatException("C.509 subject must be a 3-element array.");
-        }
-
+        reader.ReadArrayStart(3, "C.509 subject");
         var subject = new DeviceIdentity(reader.ReadTextString(), reader.ReadTextString(), reader.ReadTextString());
+        reader.ReadEndArray();
 
-        var publicKeyAlgorithm = (int)reader.ReadUInt();
+        var publicKeyAlgorithm = reader.ReadUInt32();
         var publicKey = reader.ReadByteString();
-        var signatureAlgorithm = (int)reader.ReadUInt();
+        var signatureAlgorithm = reader.ReadUInt32();
+        reader.ReadEndArray();
 
         if (publicKeyAlgorithm != AlgorithmMLDsa44 || signatureAlgorithm != AlgorithmMLDsa44)
         {

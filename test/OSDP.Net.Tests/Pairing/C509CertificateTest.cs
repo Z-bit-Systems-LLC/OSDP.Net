@@ -120,6 +120,39 @@ public class C509CertificateTest
         Assert.Throws<FormatException>(() => C509Certificate.Decode(new byte[] { 0x01, 0x02, 0x03 }));
     }
 
+    [Test]
+    public void Decode_TrailingBytes_Throws()
+    {
+        var encoded = IssueDemoCert(Ca()).Encode();
+        var withTrailingByte = new byte[encoded.Length + 1];
+        Buffer.BlockCopy(encoded, 0, withTrailingByte, 0, encoded.Length);
+
+        Assert.Throws<FormatException>(() => C509Certificate.Decode(withTrailingByte));
+    }
+
+    [Test]
+    public void Decode_Null_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => C509Certificate.Decode(null));
+    }
+
+    [Test]
+    public void Encode_OfDecodedCertificate_ReproducesInputBytes()
+    {
+        var encoded = IssueDemoCert(Ca()).Encode();
+
+        Assert.That(C509Certificate.Decode(encoded).Encode(), Is.EqualTo(encoded));
+    }
+
+    [Test]
+    public void IssueCertificate_ValidityBeforeUnixEpoch_Throws()
+    {
+        var deviceKey = PairingCryptoProvider.GenerateMLDsaKeyPair(FixedSeed(0x11));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => Ca().IssueCertificate(Identity, deviceKey.PublicKey,
+            DateTimeOffset.FromUnixTimeSeconds(-1), NotAfter, FixedSerial()));
+    }
+
     private static byte[] FixedSeed(byte fill)
     {
         var seed = new byte[PairingCryptoProvider.MLDsaSeedSize];
