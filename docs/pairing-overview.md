@@ -2,7 +2,7 @@
 
 A language-agnostic reference for the OSDP.Net **asymmetric device pairing** profile: an
 EDHOC-style, post-quantum key agreement that establishes the 32-byte OSDP 3 Secure Channel Base Key
-(SCBK) out-of-band, replacing the shared-symmetric-key model and Installation Mode / SCBK-D.
+(SCBK) out-of-band, replacing the Installation Mode / SCBK-D initialization routine.
 
 > **Status: experimental.** This profile implements the direction proposed to the OSDP Technical
 > Subcommittee (SC2 Pairing Discussion, June 2026). The command/reply codes and wire formats here
