@@ -111,7 +111,17 @@ namespace OSDP.Net.Messages.SecureChannel
             // however long this PD's handlers take.
             _commandReceivedTimestamp = Stopwatch.GetTimestamp();
 
-            var command = new IncomingMessage(commandBuffer.ToArray().AsSpan(), this);
+            var rawCommand = commandBuffer.ToArray();
+            bool isDataCorrect = IncomingMessage.IsCheckCharacterCorrect(rawCommand);
+            byte address = (byte)(rawCommand[1] & Message.AddressMask);
+
+            // Frames for other PDs are ignored, including frames with a bad check byte.
+            if (address != Address && address != ControlPanel.ConfigurationAddress)
+            {
+                return await ReadNextCommand(cancellationToken).ConfigureAwait(false);
+            }
+
+            var command = new IncomingMessage(rawCommand.AsSpan(), this, isDataCorrect);
 
             if (command.Type != (byte)CommandType.Poll)
             {
@@ -149,6 +159,13 @@ namespace OSDP.Net.Messages.SecureChannel
         private async Task<bool> HandleCommand(IncomingMessage command)
         {
             if (command.Address != Address && command.Address != ControlPanel.ConfigurationAddress) return true;
+
+            if (!command.IsDataCorrect)
+            {
+                await SendReply(new OutgoingReply(command, new Nak(ErrorCode.BadChecksumOrCrc)), sendUnsecured: true)
+                    .ConfigureAwait(false);
+                return true;
+            }
 
             DropStaleSecureSessionOnConnectionRestart(command);
 
