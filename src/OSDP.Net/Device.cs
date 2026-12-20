@@ -406,6 +406,13 @@ public class Device : IDisposable
 
     private PayloadData _HandleKeySettings(EncryptionKeyConfiguration commandPayload)
     {
+        // Turned down before the handler stores it: with a key that its secure channel cannot use, the device
+        // could not start another secure channel session
+        if (!commandPayload.IsSecureChannelBaseKey)
+        {
+            return new Nak(ErrorCode.UnableToProcessCommand);
+        }
+
         var response = HandleKeySettings(commandPayload);
 
         if (response.Code == (byte)ReplyType.Ack)
@@ -420,9 +427,12 @@ public class Device : IDisposable
     /// If deriving PD class is intending to support secure connections, it MUST override
     /// this method to provide its own means of persisting a newly set security key 
     /// which was sent by the ACU. The base `Device` class will automatically pick up the new key
-    /// for future connections if this function returns a successful Ack response.
-    /// NOTE: Any existing connections will continue to use the previous key. It is up to the
-    /// ACU to drop a connection and reconnect if it wishes to do so
+    /// for the next secure channel session and for future connections if this function returns a
+    /// successful Ack response.
+    /// It is only called with a key that the secure channel can use: a 16-byte key of type 0x01.
+    /// Any other key is turned down with an osdp_NAK 0x09 before this is called.
+    /// NOTE: The current secure channel session continues with the previous key until the ACU starts
+    /// a new one. An OSDP.Net ACU does that as soon as it receives the Ack.
     /// </summary>
     /// <param name="commandPayload">The key settings command payload.</param>
     /// <returns>

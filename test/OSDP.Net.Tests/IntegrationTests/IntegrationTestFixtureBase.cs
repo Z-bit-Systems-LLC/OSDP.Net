@@ -221,6 +221,52 @@ public class IntegrationTestFixtureBase
         Assert.That(capabilities, Is.Not.Null);
     }
 
+    /// <summary>
+    /// Brings the device online on a secure channel, with the PD requiring security.
+    /// </summary>
+    protected async Task StartSecureSession(byte[] securityKey)
+    {
+        await InitTestTargets(cfg =>
+        {
+            cfg.SecurityKey = securityKey;
+            cfg.RequireSecurity = true;
+        });
+
+        AddDeviceToPanel(securityKey);
+        await WaitForDeviceOnlineStatus();
+    }
+
+    /// <summary>
+    /// Completes when the panel reports the device online on a secure channel again after its session
+    /// ended. Call it before the action expected to end the session, so that no status change is missed.
+    /// </summary>
+    protected Task NewSecureSessionStarted()
+    {
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sessionEnded = false;
+
+        TargetPanel.ConnectionStatusChanged += (_, e) =>
+        {
+            if (e.ConnectionId != ConnectionId) return;
+
+            if (!e.IsSecureChannelEstablished)
+            {
+                sessionEnded = true;
+            }
+            else if (sessionEnded && e.IsConnected)
+            {
+                started.TrySetResult(true);
+            }
+        };
+
+        return started.Task;
+    }
+
+    protected static async Task AssertCompletes(Task task, string message, int timeout = 5000)
+    {
+        Assert.That(await Task.WhenAny(task, Task.Delay(timeout)), Is.SameAs(task), message);
+    }
+
     protected async Task SetupCheckpointForExpectedTestEvent(TestEventType eventType, int timeout = 3000)
     {
         TaskCompletionSource<bool> tcs = new();

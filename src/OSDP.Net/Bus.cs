@@ -568,6 +568,14 @@ namespace OSDP.Net
                     break;
             }
 
+            // The PD keeps using its old key until the session ends, so end it now and start a new one with
+            // the new key
+            if (reply.ReplyMessage.Type == (byte)ReplyType.Ack && device.UseSecureChannel &&
+                reply.IssuingCommand.PayloadData is EncryptionKeyConfiguration { IsSecureChannelBaseKey: true } newKey)
+            {
+                ResetDevice(device, keepQueuedCommands: true, secureChannelKey: newKey.KeyData);
+            }
+
             _replies.TryWrite(reply);
         }
 
@@ -632,11 +640,13 @@ namespace OSDP.Net
         /// would only be sent once it came back, long after their callers had given up on them.</param>
         /// <param name="interruptedCommand">A command that the PD turned down without acting on it as it
         /// reset the connection, to send once the connection is re-established.</param>
+        /// <param name="secureChannelKey">The key for the new secure channel session, when it is not the one
+        /// that the device has been using.</param>
         private void ResetDevice(DeviceProxy device, bool keepQueuedCommands = false,
-            CommandData interruptedCommand = null)
+            CommandData interruptedCommand = null, byte[] secureChannelKey = null)
         {
             var restartedDevice = _deviceProxyFactory.Create(device.Address, device.MessageControl.UseCrc,
-                device.UseSecureChannel, device.SecureChannelKey);
+                device.UseSecureChannel, secureChannelKey ?? device.SecureChannelKey);
             if (keepQueuedCommands)
             {
                 restartedDevice.TakeOverCommands(device, interruptedCommand);

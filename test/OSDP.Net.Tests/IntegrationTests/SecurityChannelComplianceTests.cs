@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OSDP.Net.Model.CommandData;
+using OSDP.Net.Model.ReplyData;
 
 namespace OSDP.Net.Tests.IntegrationTests;
 
@@ -12,7 +13,7 @@ namespace OSDP.Net.Tests.IntegrationTests;
 /// - 4-step handshake: CHLNG → CCRYPT → SCRYPT → RMAC_I (Section D.1)
 /// - Key type handling: SCBK vs SCBK-D (Section D.1.3)
 /// - Security mode transitions and enforcement
-/// - Key update via osdp_KEYSET (Section 7.15)
+/// - Key update via osdp_KEYSET (Section 6.16, Annex D.2.1)
 /// - Secure channel re-establishment after disconnect
 ///
 /// NOTE: Lower-level handshake details (cryptogram generation, MAC validation)
@@ -148,63 +149,82 @@ public class SecureChannelComplianceTests : IntegrationTestFixtureBase
         await AssertPanelRemainsDisconnected();
     }
 
-    // OSDP 2.2.2 Section 7.15 - osdp_KEYSET
-    // PD must accept key updates and use the new key for subsequent connections.
+    // OSDP 2.2.2 subclause 6.16 and Annex D.2.1 - osdp_KEYSET
+    // The PD keeps using its old key until the secure channel session ends, and the ACU ends it once the PD
+    // accepts the new key.
+
+    private static readonly byte[] NewKey =
+        [0xF0, 0xE1, 0xD2, 0xC3, 0xB4, 0xA5, 0x96, 0x87, 0x78, 0x69, 0x5A, 0x4B, 0x3C, 0x2D, 0x1E, 0x0F];
 
     [Test]
     public async Task KeySet_UpdatesKeyAndReconnectsSuccessfully()
     {
-        // OSDP 2.2.2 Section 7.15 - Key update via osdp_KEYSET
-        await InitTestTargets(cfg =>
-        {
-            cfg.SecurityKey = IntegrationConsts.NonDefaultSCBK;
-            cfg.RequireSecurity = true;
-        });
+        await StartSecureSession(IntegrationConsts.NonDefaultSCBK);
+        var newSession = NewSecureSessionStarted();
 
-        AddDeviceToPanel(IntegrationConsts.NonDefaultSCBK);
-        await WaitForDeviceOnlineStatus();
-
-        // Update the key
-        var newKey = new byte[] { 0xF0, 0xE1, 0xD2, 0xC3, 0xB4, 0xA5, 0x96, 0x87, 0x78, 0x69, 0x5A, 0x4B, 0x3C, 0x2D, 0x1E, 0x0F };
         var result = await TargetPanel.EncryptionKeySet(ConnectionId, DeviceAddress,
-            new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKey, newKey));
+            new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKey, NewKey));
         Assert.That(result, Is.True, "Key update must succeed");
 
-        // Verify commands still work on current session
+        // Both sides must use the new key for the session to come back
+        await AssertCompletes(newSession, "The ACU must start a new secure channel session with the new key");
         await AssertPanelToDeviceCommsAreHealthy();
 
         // Reconnect with the new key
         RemoveDeviceFromPanel();
-        AddDeviceToPanel(newKey);
+        AddDeviceToPanel(NewKey);
         await WaitForDeviceOnlineStatus();
-
-        // Verify commands work with the new key
         await AssertPanelToDeviceCommsAreHealthy();
     }
 
     [Test]
     public async Task KeySet_OldKeyNoLongerWorksAfterUpdate()
     {
-        // OSDP 2.2.2 - After key update, old key must not work
-        await InitTestTargets(cfg =>
-        {
-            cfg.SecurityKey = IntegrationConsts.NonDefaultSCBK;
-            cfg.RequireSecurity = true;
-        });
+        await StartSecureSession(IntegrationConsts.NonDefaultSCBK);
+        var newSession = NewSecureSessionStarted();
 
-        AddDeviceToPanel(IntegrationConsts.NonDefaultSCBK);
-        await WaitForDeviceOnlineStatus();
-
-        // Update the key
-        var newKey = new byte[] { 0xF0, 0xE1, 0xD2, 0xC3, 0xB4, 0xA5, 0x96, 0x87, 0x78, 0x69, 0x5A, 0x4B, 0x3C, 0x2D, 0x1E, 0x0F };
         var result = await TargetPanel.EncryptionKeySet(ConnectionId, DeviceAddress,
-            new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKey, newKey));
+            new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKey, NewKey));
         Assert.That(result, Is.True);
+        await AssertCompletes(newSession, "The ACU must start a new secure channel session with the new key");
 
         // Try to reconnect with the old key - should fail
         RemoveDeviceFromPanel();
         AddDeviceToPanel(IntegrationConsts.NonDefaultSCBK);
         await AssertPanelRemainsDisconnected();
+    }
+
+    // OSDP 2.2.2 Annex D.2.1 - a key of type 0x01 is the 16-byte SCBK
+
+    [TestCase(KeyType.SecureChannelBaseKey, 32)]
+    [TestCase(KeyType.SecureChannelBaseKey, 8)]
+    [TestCase((KeyType)0x02, 16)]
+    public async Task KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu(KeyType keyType, int keyLength)
+    {
+        await StartSecureSession(IntegrationConsts.NonDefaultSCBK);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => TargetPanel.EncryptionKeySet(ConnectionId, DeviceAddress,
+            new EncryptionKeyConfiguration(keyType, new byte[keyLength])));
+
+        // The session goes on with the current key
+        await AssertPanelToDeviceCommsAreHealthy();
+    }
+
+    [TestCase(KeyType.SecureChannelBaseKey, 32)]
+    [TestCase((KeyType)0x02, 16)]
+    public async Task KeySet_KeyThePdCannotUse_IsTurnedDownByPd(KeyType keyType, int keyLength)
+    {
+        await StartSecureSession(IntegrationConsts.NonDefaultSCBK);
+
+        // Sent as a custom command, which the ACU does not check
+        var exception = await Assert.ThrowsAsync<NackReplyException>(() => TargetPanel.SendCustomCommand(
+            ConnectionId, DeviceAddress, new EncryptionKeyConfiguration(keyType, new byte[keyLength])));
+        Assert.That(exception!.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
+
+        // The PD still takes its current key
+        RemoveDeviceFromPanel();
+        AddDeviceToPanel(IntegrationConsts.NonDefaultSCBK);
+        await WaitForDeviceOnlineStatus();
     }
 
     // OSDP 2.2.2 - Security Mode Transitions

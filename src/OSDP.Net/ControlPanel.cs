@@ -685,13 +685,32 @@ namespace OSDP.Net
         /// <summary>
         ///  Send a command that sets the encryption key configuration on a PD.
         /// </summary>
+        /// <remarks>
+        /// The key must be a 16-byte <see cref="KeyType.SecureChannelBaseKey"/> (OSDP v2.2.2 Annex D.2.1). Once the
+        /// PD accepts the key on a secure channel, the control panel ends the current session and starts a new one
+        /// with the new key. The PD keeps using its old key until then. Commands sent in the meantime wait for the
+        /// new session.
+        /// </remarks>
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>
         /// <param name="encryptionKeyConfiguration">Data for the encryption key configuration on the PD.</param>
         /// <returns><c>true</c> if successful, <c>false</c> otherwise.</returns>
+        /// <exception cref="ArgumentException">The key is not a 16-byte secure channel base key.</exception>
         public async Task<bool> EncryptionKeySet(Guid connectionId, byte address,
             EncryptionKeyConfiguration encryptionKeyConfiguration)
         {
+            if (encryptionKeyConfiguration == null)
+            {
+                throw new ArgumentNullException(nameof(encryptionKeyConfiguration));
+            }
+
+            if (!encryptionKeyConfiguration.IsSecureChannelBaseKey)
+            {
+                throw new ArgumentException(
+                    $"The secure channel takes a 16-byte key of type {KeyType.SecureChannelBaseKey}.",
+                    nameof(encryptionKeyConfiguration));
+            }
+
             var reply = await SendCommand(connectionId, address, encryptionKeyConfiguration).ConfigureAwait(false);
 
             return reply.Type == (byte)ReplyType.Ack;

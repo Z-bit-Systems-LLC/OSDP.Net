@@ -32,6 +32,12 @@ namespace OSDP.Net.Model.CommandData
         /// </summary>
         public byte[] KeyData { get; }
 
+        /// <summary>
+        /// Whether this is a secure channel base key that the secure channel can use: a 16-byte key of type
+        /// <see cref="Model.CommandData.KeyType.SecureChannelBaseKey"/> (OSDP v2.2.2 Annex D.2.1).
+        /// </summary>
+        internal bool IsSecureChannelBaseKey => KeyType == KeyType.SecureChannelBaseKey && KeyData?.Length == 16;
+
         /// <inheritdoc />
         public override CommandType CommandType => CommandType.KeySet;
 
