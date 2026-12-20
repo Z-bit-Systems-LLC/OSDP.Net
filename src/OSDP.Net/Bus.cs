@@ -284,7 +284,8 @@ namespace OSDP.Net
                         device.MessageControl.ResetSequence();
                     }
 
-                    // Requested delay for multi-messages and resets
+                    // Delay requested by the PD during a file transfer, or set below to send a device that is
+                    // not connected at most one command a second
                     if (device.RequestDelay > DateTime.UtcNow)
                     {
                         continue;
@@ -632,8 +633,6 @@ namespace OSDP.Net
         private void ResetDevice(DeviceProxy device, bool keepQueuedCommands = false,
             CommandData interruptedCommand = null)
         {
-            device.RequestDelay = DateTime.UtcNow + TimeSpan.FromSeconds(1);
-
             var restartedDevice = _deviceProxyFactory.Create(device.Address, device.MessageControl.UseCrc,
                 device.UseSecureChannel, device.SecureChannelKey);
             if (keepQueuedCommands)
