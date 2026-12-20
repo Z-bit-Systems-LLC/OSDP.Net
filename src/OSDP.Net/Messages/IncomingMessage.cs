@@ -22,9 +22,14 @@ namespace OSDP.Net.Messages
         /// <param name="data">Raw byte data received from the wire</param>
         /// <param name="channel">Message channel context</param>
         public IncomingMessage(ReadOnlySpan<byte> data, IMessageSecureChannel channel)
+            : this(data, channel, IsCheckCharacterCorrect(data))
+        {
+        }
+
+        internal IncomingMessage(ReadOnlySpan<byte> data, IMessageSecureChannel channel, bool isDataCorrect)
         {
             IsUsingDefaultKey = channel.IsUsingDefaultKey;
-            
+
             // TODO: way too much copying in this code, simplify it.
             _originalMessage = data.ToArray();
 
@@ -48,9 +53,31 @@ namespace OSDP.Net.Messages
             Payload = data.Slice(MessageHeaderSize + secureBlockSize, data.Length -
                 MessageHeaderSize - secureBlockSize - replyMessageFooterSize -
                 (IsSecureMessage ? MacSize : 0)).ToArray();
+
+            // Check the integrity before touching encrypted payload data. A corrupt frame
+            // must still be representable so the PD can reject it and tracing can inspect it.
+            IsDataCorrect = isDataCorrect;
+
+            if (IsSecureMessage)
+            {
+                if (channel.IsSecurityEstablished && IsDataCorrect)
+                {
+                    var mac = channel.GenerateMac(data.Slice(0, messageLength).ToArray(), true);
+                    IsValidMac = !IsSecureMessage || mac.Slice(0, MacSize).SequenceEqual(Mac?.ToArray());
+                }
+                else
+                {
+                    IsValidMac = false;
+                }
+            }
+            else
+            {
+                IsValidMac = true;
+            }
+
             if (Payload.Length > 0 && HasSecureData)
             {
-                if (channel.IsSecurityEstablished)
+                if (channel.IsSecurityEstablished && IsDataCorrect && IsValidMac)
                 {
                     var paddedPayload = channel.DecodePayload(Payload);
                     var lastByteIdx = Payload.Length;
@@ -72,28 +99,20 @@ namespace OSDP.Net.Messages
                     IsPayloadDecrypted = false;
                 }
             }
+        }
 
-            IsDataCorrect = IsUsingCrc
-                ? CalculateCrc(data.Slice(0, data.Length - 2)) ==
-                  ConvertBytesToUnsignedShort(data.Slice(data.Length - 2, 2))
-                : CalculateChecksum(data.Slice(0, data.Length - 1).ToArray()) == data[data.Length - 1];
+        internal static bool IsCheckCharacterCorrect(ReadOnlySpan<byte> data)
+        {
+            if (data.Length < 7 || data.Length != ConvertBytesToUnsignedShort(data.Slice(2, 2))) return false;
 
-            if (IsSecureMessage)
+            bool isUsingCrc = Convert.ToBoolean(data[4] & 0x04);
+            if (isUsingCrc)
             {
-                if (channel.IsSecurityEstablished)
-                {
-                    var mac = channel.GenerateMac(data.Slice(0, messageLength).ToArray(), true);
-                    IsValidMac = !IsSecureMessage || mac.Slice(0, MacSize).SequenceEqual(Mac?.ToArray());
-                }
-                else
-                {
-                    IsValidMac = false;
-                }
+                return data.Length >= 8 && CalculateCrc(data.Slice(0, data.Length - 2)) ==
+                    ConvertBytesToUnsignedShort(data.Slice(data.Length - 2, 2));
             }
-            else
-            {
-                IsValidMac = true;
-            }
+
+            return CalculateChecksum(data.Slice(0, data.Length - 1).ToArray()) == data[data.Length - 1];
         }
 
         /// <summary>
@@ -181,10 +200,10 @@ namespace OSDP.Net.Messages
         /// <inheritdoc/>
         protected override ReadOnlySpan<byte> Data() => Payload.ToArray();
 
-        private bool IsDataSecure => Payload == null || Payload.Length == 0 || 
-            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurity || 
+        private bool IsDataSecure => Payload == null || Payload.Length == 0 ||
+            SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurity ||
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurity;
-        
+
         private IEnumerable<byte> Mac { get; }
 
         /// <summary>
