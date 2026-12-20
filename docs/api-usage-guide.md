@@ -392,6 +392,17 @@ if (!controlPanel.IsOnline(connectionId, deviceAddress))
 }
 ```
 
+A PD is offline once it has gone 8 seconds without a valid reply (OSDP v2.2.2 subclause 5.7), and
+`ConnectionStatusChanged` is raised then. While polling, the ACU sends fewer commands to a PD that
+stops answering, so that a missing PD takes less of the bus:
+
+1. A command that gets no reply is tried 3 times at the poll rate: the first send and two resends.
+2. After that, the PD is sent one command a second until it goes offline.
+3. Once it is offline, it is sent one command every 5 seconds.
+
+Any reply from the PD ends the slowdown. A command that you send to a PD that is not answering waits
+for the PD's next turn, which can be up to 5 seconds away.
+
 ## Logging and Tracing
 
 ### Setting Up Logging
