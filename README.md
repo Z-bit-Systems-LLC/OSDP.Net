@@ -171,21 +171,12 @@ It simply requires the installation of a new NuGet package. The code needs to be
 
 ## Test Console
 
-**Current Version 5.1.0 released August 20th, 2026**
+**Current Version 5.3.2 released December 11th, 2026**
 
-There are compiled versions of the test console applications for all the major platforms available for download. 
+There are compiled versions of the test console applications (ACU Console and PD Console) for all the major platforms available for download. 
 They have all the required assemblies included to run as a self-contained executable. 
 
-- ACU Console
-  - [ARM64 Linux](https://www.dropbox.com/scl/fi/9io2ot3xi0w2213fx20hw/ACUConsole?rlkey=p1zaev2gsmhxsrddiveh9j20x&st=dnxuvdt8&dl=1)
-  - [x64 Linux](https://www.dropbox.com/scl/fi/fnpteprkr9rjmr1mm653f/ACUConsole?rlkey=c1txkn10ak0a71numayd8uel7&st=8tt2rg46&dl=1)
-  - [ARM64 macOS](https://www.dropbox.com/scl/fi/adks520hl6urybfr1ev85/ACUConsole?rlkey=ph2fiaq0352rdl1yhynqvbgq2&st=5zmrjd5t&dl=1)
-  - [x64 Windows](https://www.dropbox.com/scl/fi/uraj72ufisky91k1xdvtz/ACUConsole.exe?rlkey=f7xvnd34mx79xfthxgnpdzd4j&st=zvqh9p1o&dl=1) **(excutable should be signed)**
-- PD Console (Beta)
-  - [ARM64 Linux](https://www.dropbox.com/scl/fi/wpa167qd4njrz1zmfutqe/PDConsole?rlkey=qe8uot0op8owtgnemji980y7s&st=fp3fw4dc&dl=1)
-  - [x64 Linux](https://www.dropbox.com/scl/fi/xa5kbaxm6226uah7faryg/PDConsole?rlkey=ibwa6bjory8q1tl0qyj4km7kl&st=4zpzb34b&dl=1)
-  - [ARM64 macOS](https://www.dropbox.com/scl/fi/nspczsnbhmv6ygtbgfvxw/PDConsole?rlkey=685ohfx01ac1o6jz29hp585cw&st=vgpy6e8z&dl=1)
-  - [x64 Windows](https://www.dropbox.com/scl/fi/5wksm69vs4o4s7kfsjiz4/PDConsole.exe?rlkey=1jcbtnq3nj5wqehtjkiyw3tf8&st=161okkhr&dl=1) **(excutable should be signed)**
+Download them from **[z-bitco.com/osdp-net](https://z-bitco.com/osdp-net/)**.
 
 NOTE: First, determine the COM port identifier of the 485 bus connected to the computer.
 This will need to be entered when starting the connection.
@@ -227,7 +218,7 @@ panel.AddDevice(connectionId, address, useCrc: true, useSecureChannel: true,
 An experimental profile establishes the 32-byte OSDP 3 SCBK out-of-band via an EDHOC-style,
 post-quantum key agreement (ML-KEM-768 / ML-DSA-44) with C.509 device certificates, replacing the
 shared-symmetric-key model and Installation Mode. Pairing is strictly opt-in — devices without a
-pairing configuration remain symmetric-only. See the [Asymmetric Pairing Guide](docs/pairing-overview.md).
+pairing configuration remain symmetric-only. See the [Asymmetric Pairing Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/pairing-overview.md).
 
 ```c#
 var ca = CertificateAuthority.Demo(); // production supplies its own CA / trust anchor
@@ -242,13 +233,13 @@ panel.AddDevice(connectionId, address, true, true, result.Scbk, SecureChannelVer
 
 ## Documentation
 
-- [OSDP 3 Implementation Guide](docs/osdp3-overview.md) — Language-agnostic reference for implementing the OSDP 3 secure channel
-- [Asymmetric Pairing Guide](docs/pairing-overview.md) — Post-quantum out-of-band SCBK establishment (experimental)
-- [PowerShell Support](docs/powershell.md)
-- [Supported Commands and Replies](docs/supported_commands.md)
-- [Tracing Guide](docs/tracing-guide.md)
-- [Transparent Mode Guide](docs/transparent-mode-guide.md)
-- [PDConsole Settings](docs/pdconsole-settings.md)
+- [OSDP 3 Implementation Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/osdp3-overview.md) — Language-agnostic reference for implementing the OSDP 3 secure channel
+- [Asymmetric Pairing Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/pairing-overview.md) — Post-quantum out-of-band SCBK establishment (experimental)
+- [PowerShell Support](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/powershell.md)
+- [Supported Commands and Replies](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/supported_commands.md)
+- [Tracing Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/tracing-guide.md)
+- [Transparent Mode Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/transparent-mode-guide.md)
+- [PDConsole Settings](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/pdconsole-settings.md)
 
 ## Contributing
 

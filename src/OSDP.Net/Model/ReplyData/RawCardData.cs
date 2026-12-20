@@ -102,17 +102,20 @@ public class RawCardData : PayloadData
     }
 
     /// <summary>
-    /// Formats the bits as hex in the same byte layout used on the wire: the first bit is the
-    /// most significant bit of the first byte, and the last byte is padded with zero bits.
+    /// Formats the bits as the hex value of the card number: the last bit is the least significant
+    /// bit, and the first byte is padded with leading zero bits. A 26-bit read shows the same value
+    /// as the same bits sent in 32 bits with six leading zeros.
     /// </summary>
     internal static string FormatHexData(BitArray bitArray)
     {
         var bytes = new byte[(bitArray.Length + 7) / 8];
+        int padding = bytes.Length * 8 - bitArray.Length;
         for (int index = 0; index < bitArray.Length; index++)
         {
             if (bitArray[index])
             {
-                bytes[index / 8] |= (byte)(0x80 >> (index % 8));
+                int position = padding + index;
+                bytes[position / 8] |= (byte)(0x80 >> (position % 8));
             }
         }
 

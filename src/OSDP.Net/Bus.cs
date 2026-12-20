@@ -1,10 +1,10 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
@@ -35,16 +35,16 @@ namespace OSDP.Net
         
         private readonly ILogger<ControlPanel> _logger;
         private readonly TimeSpan _pollInterval;
-        private readonly BlockingCollection<ReplyTracker> _replies;
+        private readonly ChannelWriter<ReplyTracker> _replies;
         private readonly Action<TraceEntry> _tracer;
-        private readonly AutoResetEvent _commandAvailableEvent = new (false);
+        private readonly SemaphoreSlim _commandAvailable = new (0, 1);
         private readonly IDeviceProxyFactory _deviceProxyFactory;
 
         private CancellationTokenSource _cancellationTokenSource;
         private Task _pollingTask;
         private  ImmutableSortedSet<DeviceProxy> _configuredDevices = ImmutableSortedSet<DeviceProxy>.Empty;
 
-        public Bus(IOsdpConnection connection, BlockingCollection<ReplyTracker> replies, TimeSpan pollInterval,
+        public Bus(IOsdpConnection connection, ChannelWriter<ReplyTracker> replies, TimeSpan pollInterval,
             Action<TraceEntry> tracer, IDeviceProxyFactory deviceProxyFactory,
             // ReSharper disable once ContextualLoggerProblem
             ILogger<ControlPanel> logger = null)
@@ -74,7 +74,7 @@ namespace OSDP.Net
 
         public void Dispose()
         {
-            _commandAvailableEvent?.Dispose();
+            _commandAvailable?.Dispose();
             _cancellationTokenSource?.Dispose();
         }
 
@@ -119,7 +119,25 @@ namespace OSDP.Net
         {
             var foundDevice = _configuredDevices.First(device => device.Address == address);            
             foundDevice.SendCommand(command);
-            _commandAvailableEvent.Set();
+            SignalCommandAvailable();
+        }
+
+        private void SignalCommandAvailable()
+        {
+            // Collapse repeated signals into one, like the AutoResetEvent this replaces
+            if (_commandAvailable.CurrentCount != 0) return;
+            try
+            {
+                _commandAvailable.Release();
+            }
+            catch (SemaphoreFullException)
+            {
+                // Another caller signaled first
+            }
+            catch (ObjectDisposedException)
+            {
+                // Bus is shutting down
+            }
         }
 
         /// <summary>
@@ -197,7 +215,7 @@ namespace OSDP.Net
             if (cancellationTokenSource != null) return;
             _cancellationTokenSource = cancellationTokenSource = new CancellationTokenSource();
 
-            _pollingTask = Task.Factory.StartNew(async () =>
+            _pollingTask = Task.Run(async () =>
             {
                 try
                 {
@@ -209,7 +227,7 @@ namespace OSDP.Net
                         "[{OsdpConnection}] Unexpected exception in polling loop for connection {Guid}", Connection,
                         Id);
                 }
-            }, TaskCreationOptions.LongRunning).Unwrap();
+            });
         }
 
         /// <summary>
@@ -219,8 +237,6 @@ namespace OSDP.Net
         private async Task PollingLoop(CancellationToken cancellationToken)
         {
             DateTime lastMessageSentTime = DateTime.MinValue;
-            using var delayTime = new AutoResetEvent(false);
-            
             while (!cancellationToken.IsCancellationRequested)
             {
                 if (!Connection.IsOpen)
@@ -238,7 +254,7 @@ namespace OSDP.Net
                             UpdateConnectionStatus(device);
                         }
                         
-                        delayTime.WaitOne(TimeSpan.FromSeconds(5));
+                        await Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
 
                         continue;
                     }
@@ -249,9 +265,10 @@ namespace OSDP.Net
                     // Allow for immediate processing of commands in queue or incoming multipart messages
                     while (_pollInterval - (DateTime.UtcNow - lastMessageSentTime) > TimeSpan.Zero &&
                            !_configuredDevices.Any(device1 => device1.HasQueuedCommand) && 
-                           !_configuredDevices.Any(device2 => device2.IsReceivingMultipartMessage))
+                           !_configuredDevices.Any(device2 => device2.IsReceivingMultipartMessage) &&
+                           !cancellationToken.IsCancellationRequested)
                     {
-                        delayTime.WaitOne(TimeSpan.FromMilliseconds(10));
+                        await Delay(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
                     }
 
                     lastMessageSentTime = DateTime.UtcNow;
@@ -264,7 +281,13 @@ namespace OSDP.Net
                 else
                 {
                     // Keep CPU usage down while waiting for next command
-                    _commandAvailableEvent.WaitOne(TimeSpan.FromMilliseconds(10));
+                    await WaitForCommand(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
+                }
+
+                // Don't put another round on the wire once the connection is being stopped
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
                 }
 
                 foreach (var device in _configuredDevices)
@@ -368,7 +391,7 @@ namespace OSDP.Net
                         continue;
                     }
 
-                    delayTime.WaitOne(IdleLineDelay(Connection, 2));
+                    await Task.Delay(IdleLineDelay(Connection, 2)).ConfigureAwait(false);
                 }
             }
 
@@ -383,6 +406,30 @@ namespace OSDP.Net
             }
         }
 
+        private static async Task Delay(TimeSpan delay, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The polling loop checks the token and exits normally, so the connection is still closed
+            }
+        }
+
+        private async Task WaitForCommand(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _commandAvailable.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The polling loop checks the token and exits normally, so the connection is still closed
+            }
+        }
+
         private static bool WaitingForNextMultiMessage(byte messageCode, bool sendingMultiMessage)
         {
             // File transfer override, it doesn't need to wait
@@ -390,6 +437,12 @@ namespace OSDP.Net
         }
 
         public event EventHandler<ConnectionStatusEventArgs> ConnectionStatusChanged;
+
+        /// <summary>
+        /// Raised on the polling thread when a PD turns down a secure channel handshake. The bus keeps
+        /// retrying the handshake afterward, so this can fire repeatedly for the same device.
+        /// </summary>
+        public event EventHandler<SecureChannelHandshakeFailedEventArgs> SecureChannelHandshakeFailed;
 
         /// <summary>
         /// Determine if the connection status needs to be updated
@@ -462,22 +515,60 @@ namespace OSDP.Net
                 {
                     ResetDevice(device);
                 }
+
+                if (reply.IsReplyToSecureChannelHandshake &&
+                    errorCode is ErrorCode.UnknownCommandCode or ErrorCode.DoesNotSupportSecurityBlock
+                        or ErrorCode.CommunicationSecurityNotMet)
+                {
+                    OnSecureChannelHandshakeFailed(device.Address, SecureChannelHandshakeFailure.Nak);
+                }
             }
 
             switch ((ReplyType)reply.ReplyMessage.Type)
             {
                 case ReplyType.CrypticData:
-                    device.InitializeSecureChannel(reply.ReplyMessage.Payload, reply.ReplyMessage.SecureBlockData);
+                    try
+                    {
+                        device.InitializeSecureChannel(reply.ReplyMessage.Payload, reply.ReplyMessage.SecureBlockData);
+                    }
+                    catch (SecureChannelKeyTypeMismatchException)
+                    {
+                        OnSecureChannelHandshakeFailed(device.Address, SecureChannelHandshakeFailure.KeyTypeMismatch);
+                        throw;
+                    }
+                    catch (Exception)
+                    {
+                        OnSecureChannelHandshakeFailed(device.Address,
+                            SecureChannelHandshakeFailure.ClientCryptogramRejected);
+                        throw;
+                    }
                     break;
                 case ReplyType.InitialRMac:
                     if (!reply.ValidateSecureChannelEstablishment())
                     {
                         _logger?.LogError($"[{Connection}] Cryptogram not accepted by address {reply.ReplyMessage.Address}");
+
+                        // Restart the handshake with a new RND.A rather than resending the same osdp_SCRYPT
+                        device.ResetSecureChannelSession();
+                        OnSecureChannelHandshakeFailed(device.Address,
+                            SecureChannelHandshakeFailure.ServerCryptogramRejected);
                     }
                     break;
             }
 
-            _replies.Add(reply);
+            _replies.TryWrite(reply);
+        }
+
+        private void OnSecureChannelHandshakeFailed(byte address, SecureChannelHandshakeFailure failure)
+        {
+            try
+            {
+                SecureChannelHandshakeFailed?.Invoke(this, new SecureChannelHandshakeFailedEventArgs(address, failure));
+            }
+            catch (Exception exception)
+            {
+                _logger?.LogError(exception, $"[{Connection}] Error while notifying secure channel handshake failure for address {address}");
+            }
         }
 
         public void ResetDevice(int address)
@@ -549,36 +640,66 @@ namespace OSDP.Net
             await Connection.WriteAsync(commandData).ConfigureAwait(false);
 
             _tracer(new TraceEntry(TraceDirection.Output, Id, commandData.Skip(1).ToArray()));
-            
-            using var delayTime = new AutoResetEvent(false);
-            delayTime.WaitOne(IdleLineDelay(Connection, commandData.Length));
+
+            await Task.Delay(IdleLineDelay(Connection, commandData.Length)).ConfigureAwait(false);
 
             return await ReceiveReply(command, device, cancellationToken);
         }
 
         private async Task<ReplyTracker> ReceiveReply(OutgoingMessage command, DeviceProxy device, CancellationToken cancellationToken)
         {
-            var replyBuffer = new Collection<byte>();
-
-            if (!await WaitForStartOfMessage(Connection, replyBuffer, device.IsSendingMultipartMessage ? TimeSpan.FromSeconds(1) : TimeSpan.Zero, cancellationToken).ConfigureAwait(false))
+            while (true)
             {
-                throw new TimeoutException("Timeout waiting for reply message");
-            }
+                var replyBuffer = new Collection<byte>();
 
-            if (!await WaitForMessageLength(Connection, replyBuffer, cancellationToken).ConfigureAwait(false))
-            {
-                throw new TimeoutException("Timeout waiting for reply message length");
-            }
+                if (!await WaitForStartOfMessage(Connection, replyBuffer, device.IsSendingMultipartMessage ? TimeSpan.FromSeconds(1) : TimeSpan.Zero, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new TimeoutException("Timeout waiting for reply message");
+                }
 
-            if (!await WaitForRestOfMessage(Connection, replyBuffer, ExtractMessageLength(replyBuffer), cancellationToken).ConfigureAwait(false))
-            {
-                throw new TimeoutException("Timeout waiting for rest of reply message");
-            }
-            
-            _tracer(new TraceEntry(TraceDirection.Input, Id, replyBuffer.ToArray()));
+                if (!await WaitForMessageLength(Connection, replyBuffer, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new TimeoutException("Timeout waiting for reply message length");
+                }
 
-            return new ReplyTracker(Id, new IncomingMessage(replyBuffer.ToArray(), device.MessageSecureChannel),  command, device);
+                if (!await WaitForRestOfMessage(Connection, replyBuffer, ExtractMessageLength(replyBuffer), cancellationToken).ConfigureAwait(false))
+                {
+                    throw new TimeoutException("Timeout waiting for rest of reply message");
+                }
+
+                _tracer(new TraceEntry(TraceDirection.Input, Id, replyBuffer.ToArray()));
+
+                // Checked on the raw bytes: parsing a secure reply runs it through the MAC chain, which a
+                // reply from an earlier session would corrupt
+                if (!IsReplyToCommand(replyBuffer, command.ControlBlock.Sequence))
+                {
+                    _logger?.LogDebug(
+                        "[{Connection}] Discarding a reply with sequence number {ReplySequence} while waiting for the reply to sequence number {CommandSequence}",
+                        Connection, ExtractSequence(replyBuffer), command.ControlBlock.Sequence);
+                    continue;
+                }
+
+                return new ReplyTracker(Id, new IncomingMessage(replyBuffer.ToArray(), device.MessageSecureChannel), command, device);
+            }
         }
+
+        /// <summary>
+        /// A PD replies with the sequence number of the command it is answering, or with zero to ask the
+        /// ACU to reset the connection (OSDP v2.2.2 Table 2, SQN). A reply with any other sequence number
+        /// answers an earlier command, such as one still on the wire when the connection was restarted.
+        /// Taking it as the reply to this command would leave every later reply answering the command
+        /// before it, which breaks the secure channel handshake.
+        /// </summary>
+        /// <param name="replyBuffer">The reply, starting at the start of message byte.</param>
+        /// <param name="commandSequence">The sequence number of the command sent.</param>
+        /// <returns>True if the reply can be the reply to the command.</returns>
+        internal static bool IsReplyToCommand(IReadOnlyList<byte> replyBuffer, byte commandSequence)
+        {
+            var replySequence = ExtractSequence(replyBuffer);
+            return replySequence == commandSequence || replySequence == 0;
+        }
+
+        private static byte ExtractSequence(IReadOnlyList<byte> replyBuffer) => (byte)(replyBuffer[4] & 0x03);
 
         internal static ushort ExtractMessageLength(IReadOnlyList<byte> replyBuffer)
         {
@@ -692,6 +813,45 @@ namespace OSDP.Net
             public bool IsConnected { get; }
 
             public bool IsSecureSessionEstablished { get; }
+        }
+
+        /// <summary>
+        /// How a PD turned down a secure channel handshake.
+        /// </summary>
+        public enum SecureChannelHandshakeFailure
+        {
+            /// <summary>
+            /// The PD replied osdp_NAK to osdp_CHLNG or osdp_SCRYPT.
+            /// </summary>
+            Nak,
+
+            /// <summary>
+            /// The client cryptogram in osdp_CCRYPT doesn't match the key the ACU used.
+            /// </summary>
+            ClientCryptogramRejected,
+
+            /// <summary>
+            /// The SCB key type in osdp_CCRYPT doesn't match the one sent in osdp_CHLNG.
+            /// </summary>
+            KeyTypeMismatch,
+
+            /// <summary>
+            /// The PD reported in osdp_RMAC_I that it didn't accept the server cryptogram.
+            /// </summary>
+            ServerCryptogramRejected
+        }
+
+        public class SecureChannelHandshakeFailedEventArgs
+        {
+            public SecureChannelHandshakeFailedEventArgs(byte address, SecureChannelHandshakeFailure failure)
+            {
+                Address = address;
+                Failure = failure;
+            }
+
+            public byte Address { get; }
+
+            public SecureChannelHandshakeFailure Failure { get; }
         }
     }
 }

@@ -12,9 +12,9 @@ using Terminal.Gui.Views;
 namespace ACUConsole.Dialogs
 {
     /// <summary>
-    /// Dialog for collecting device addition parameters
+    /// Dialog for collecting the settings of a device being added or edited
     /// </summary>
-    public static class AddDeviceDialog
+    public static class DeviceDialog
     {
         private static readonly byte[] DefaultOSDP3Key =
         {
@@ -30,16 +30,42 @@ namespace ACUConsole.Dialogs
         /// Shows the add device dialog and returns user input
         /// </summary>
         /// <param name="app">The application instance</param>
-        /// <param name="existingDevices">List of existing devices to check for duplicates</param>
-        /// <returns>AddDeviceInput with user's choices</returns>
-        public static AddDeviceInput Show(IApplication app, DeviceSetting[] existingDevices)
+        /// <param name="existingDevices">List of existing devices, used to reject an address that is already taken</param>
+        /// <returns>DeviceInput with user's choices</returns>
+        public static DeviceInput ShowAdd(IApplication app, DeviceSetting[] existingDevices)
         {
-            var result = new AddDeviceInput { WasCancelled = true };
+            return Show(app, existingDevices, null);
+        }
 
-            var nameTextField = new TextField { X = 15, Y = 1, Width = 35, Text = string.Empty };
-            var addressTextField = new TextField { X = 15, Y = 3, Width = 35, Text = string.Empty };
-            var useCrcCheckBox = new CheckBox { X = 1, Y = 5, Text = "Use CRC", Value = CheckState.Checked };
-            var useSecureChannelCheckBox = new CheckBox { X = 1, Y = 6, Text = "Use Secure Channel", Value = CheckState.Checked };
+        /// <summary>
+        /// Shows the edit device dialog, pre-filled with the device's current settings, and returns user input
+        /// </summary>
+        /// <param name="app">The application instance</param>
+        /// <param name="existingDevices">List of existing devices, used to reject an address that is already taken</param>
+        /// <param name="device">The device being edited</param>
+        /// <returns>DeviceInput with user's choices</returns>
+        public static DeviceInput ShowEdit(IApplication app, DeviceSetting[] existingDevices, DeviceSetting device)
+        {
+            return Show(app, existingDevices, device ?? throw new ArgumentNullException(nameof(device)));
+        }
+
+        private static DeviceInput Show(IApplication app, DeviceSetting[] existingDevices, DeviceSetting deviceToEdit)
+        {
+            var result = new DeviceInput { WasCancelled = true };
+            bool isEdit = deviceToEdit != null;
+
+            var nameTextField = new TextField { X = 15, Y = 1, Width = 35, Text = deviceToEdit?.Name ?? string.Empty };
+            var addressTextField = new TextField { X = 15, Y = 3, Width = 35, Text = deviceToEdit?.Address.ToString() ?? string.Empty };
+            var useCrcCheckBox = new CheckBox
+            {
+                X = 1, Y = 5, Text = "Use CRC",
+                Value = (deviceToEdit?.UseCrc ?? true) ? CheckState.Checked : CheckState.UnChecked
+            };
+            var useSecureChannelCheckBox = new CheckBox
+            {
+                X = 1, Y = 6, Text = "Use Secure Channel",
+                Value = (deviceToEdit?.UseSecureChannel ?? true) ? CheckState.Checked : CheckState.UnChecked
+            };
 
             // Drop-down minimum width of 30 per style guide
             var scVersionComboBox = new DropDownList
@@ -50,15 +76,22 @@ namespace ACUConsole.Dialogs
                 Height = 1,
                 Source = new ListWrapper<string>(new ObservableCollection<string>(SecureChannelVersions))
             }.ConfigureForOptimalUX();
-            scVersionComboBox.Text = SecureChannelVersions[0];
+            scVersionComboBox.Text =
+                SecureChannelVersions[deviceToEdit?.SecureChannelVersion == SecureChannelVersion.OSDP3 ? 1 : 0];
 
-            var keyTextField = new TextField { X = 15, Y = 10, Width = 35, Text = Convert.ToHexString(DeviceSetting.DefaultKey) };
+            var keyTextField = new TextField
+            {
+                X = 15, Y = 10, Width = 35,
+                Text = Convert.ToHexString(deviceToEdit?.SecureChannelKey ?? DeviceSetting.DefaultKey)
+            };
 
             SecureChannelVersion SelectedVersion() =>
                 scVersionComboBox.Text == SecureChannelVersions[1]
                     ? SecureChannelVersion.OSDP3
                     : SecureChannelVersion.OSDP2;
 
+            // Changing the version swaps in that version's default key; the edited device's own key is
+            // only shown until then. Attached after setting the initial version so it is not replaced.
             scVersionComboBox.TextChanged += (_, _) =>
             {
                 keyTextField.Text = SelectedVersion() == SecureChannelVersion.OSDP3
@@ -66,7 +99,7 @@ namespace ACUConsole.Dialogs
                     : Convert.ToHexString(DeviceSetting.DefaultKey);
             };
 
-            void AddDeviceButtonClicked()
+            void PrimaryButtonClicked()
             {
                 // Validate address
                 if (!byte.TryParse(addressTextField.Text, out var address) || address > 127)
@@ -83,7 +116,7 @@ namespace ACUConsole.Dialogs
                 {
                     var expectedBytes = expectedKeyLength / 2;
                     MessageBox.ErrorQuery(app, "Error",
-                        $"Key must be {expectedBytes} bytes ({expectedKeyLength} hex chars) for {selectedVersion}!",
+                        $"Key must be {expectedBytes} bytes ({expectedKeyLength} hex chars) for {scVersionComboBox.Text}!",
                         "OK");
                     return;
                 }
@@ -100,17 +133,14 @@ namespace ACUConsole.Dialogs
                     return;
                 }
 
-                // Check for existing device at address
+                // Reject an address already used by another device; the device being edited may keep its own
                 var existingDevice = existingDevices.FirstOrDefault(d => d.Address == address);
-                bool overwriteExisting = false;
-                if (existingDevice != null)
+                if (existingDevice != null && existingDevice != deviceToEdit)
                 {
-                    if (MessageBox.Query(app, 60, 10, "Overwrite", "Device already exists at that address, overwrite?", "No", "Yes") == 0)
-                    {
-                        return;
-                    }
-
-                    overwriteExisting = true;
+                    MessageBox.ErrorQuery(app, "Error",
+                        $"Device '{existingDevice.Name}' already exists at address {address}." +
+                        (isEdit ? string.Empty : "\nUse Devices > Edit to change it."), "OK");
+                    return;
                 }
 
                 // All validation passed - collect the data
@@ -120,7 +150,6 @@ namespace ACUConsole.Dialogs
                 result.UseSecureChannel = useSecureChannelCheckBox.Value == CheckState.Checked;
                 result.SecureChannelKey = key;
                 result.SecureChannelVersion = selectedVersion;
-                result.OverwriteExisting = overwriteExisting;
                 result.WasCancelled = false;
 
                 app.RequestStop();
@@ -132,12 +161,12 @@ namespace ACUConsole.Dialogs
                 app.RequestStop();
             }
 
-            var addButton = new Button { Text = "Add", IsDefault = true };
-            addButton.Accepting += (_, e) => { AddDeviceButtonClicked(); e.Handled = true; };
+            var primaryButton = new Button { Text = isEdit ? "Update" : "Add", IsDefault = true };
+            primaryButton.Accepting += (_, e) => { PrimaryButtonClicked(); e.Handled = true; };
             var cancelButton = new Button { Text = "Cancel" };
             cancelButton.Accepting += (_, e) => { CancelButtonClicked(); e.Handled = true; };
 
-            var dialog = new Dialog { Title = "Add Device", Width = 60, Height = Dim.Auto() };
+            var dialog = new Dialog { Title = isEdit ? "Edit Device" : "Add Device", Width = 60, Height = Dim.Auto() };
             dialog.Add(new Label { X = 1, Y = 1, Text = "Name:" }, nameTextField,
                       new Label { X = 1, Y = 3, Text = "Address:" }, addressTextField,
                       useCrcCheckBox,
@@ -145,7 +174,7 @@ namespace ACUConsole.Dialogs
                       new Label { X = 1, Y = 8, Text = "SC Version:" }, scVersionComboBox,
                       new Label { X = 1, Y = 10, Text = "Secure Key:" }, keyTextField);
             dialog.AddButton(cancelButton);
-            dialog.AddButton(addButton);
+            dialog.AddButton(primaryButton);
             nameTextField.SetFocus();
 
             app.Run(dialog);

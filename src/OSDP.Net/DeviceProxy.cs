@@ -208,6 +208,21 @@ internal class DeviceProxy : IComparable<DeviceProxy>
 
     internal void InitializeSecureChannel(byte[] payload, byte[] secureBlockData)
     {
+        try
+        {
+            ProcessChallengeResponse(payload, secureBlockData);
+        }
+        catch
+        {
+            // Start the next handshake with a new RND.A. For OSDP 2 the session keys are derived only
+            // from the SCBK and RND.A (OSDP v2.2.2 Annex D.3), so retrying with the same RND.A repeats them.
+            ResetSecureChannelSession();
+            throw;
+        }
+    }
+
+    private void ProcessChallengeResponse(byte[] payload, byte[] secureBlockData)
+    {
         if (SecureChannelVersion == SecureChannelVersion.OSDP3)
         {
             // OSDP 3 payload: cUID[8] + RndB[16] + cryptogram[32] = 56 bytes

@@ -74,6 +74,7 @@ namespace ACUConsole
                 Height = Dim.Fill(),
                 BorderStyle = LineStyle.None
             };
+            _window.IsRunningChanged += OnWindowIsRunningChanged;
 
             CreateMenuBar();
             _menuBar.Width = Dim.Fill();
@@ -113,6 +114,7 @@ namespace ACUConsole
                 ]),
                 new MenuBarItem("_Devices", [
                     new MenuItem("_Add", string.Empty, AddDevice),
+                    new MenuItem("_Edit", string.Empty, EditDevice),
                     new MenuItem("_Remove", string.Empty, RemoveDevice),
                     new MenuItem("_Pair (Asymmetric)", string.Empty, () => _ = PairDevice()),
                     _discoverMenuItem
@@ -431,7 +433,7 @@ namespace ACUConsole
                 return;
             }
 
-            var input = AddDeviceDialog.Show(_app, _presenter.Settings.Devices.ToArray());
+            var input = DeviceDialog.ShowAdd(_app, _presenter.Settings.Devices.ToArray());
 
             if (!input.WasCancelled)
             {
@@ -482,6 +484,51 @@ namespace ACUConsole
             });
 
             UpdateDeviceStatusDisplay();
+        }
+
+        private void EditDevice()
+        {
+            if (!_presenter.IsConnected)
+            {
+                ShowError("Information", "Start a connection before editing devices.");
+                return;
+            }
+
+            var devices = _presenter.Settings.Devices.ToArray();
+            if (devices.Length == 0)
+            {
+                ShowError("Information", "No devices to edit.");
+                return;
+            }
+
+            var selection = DeviceSelectionDialog.Show(_app, "Edit Device", devices, _presenter.GetDeviceList(), "Next");
+            if (selection.WasCancelled) return;
+
+            var device = devices.First(d => d.Address == selection.SelectedDeviceAddress);
+            var input = DeviceDialog.ShowEdit(_app, devices, device);
+            if (input.WasCancelled) return;
+
+            try
+            {
+                _presenter.UpdateDevice(selection.SelectedDeviceAddress, input.Name, input.Address, input.UseCrc,
+                    input.UseSecureChannel, input.SecureChannelKey, input.SecureChannelVersion);
+
+                // The device is re-added on the bus, so it starts out disconnected at its (possibly new) address
+                _deviceStatuses.Remove(selection.SelectedDeviceAddress);
+                _deviceStatuses[input.Address] = new DeviceConnectionStatus
+                {
+                    DeviceName = input.Name,
+                    Address = input.Address,
+                    IsConnected = false,
+                    IsSecureChannelEstablished = false
+                };
+
+                UpdateDeviceStatusDisplay();
+            }
+            catch (Exception ex)
+            {
+                ShowError("Error", ex.Message);
+            }
         }
 
         private void RemoveDevice()
@@ -1301,6 +1348,18 @@ namespace ACUConsole
         public void Shutdown()
         {
             _app.RequestStop();
+        }
+
+        private void OnWindowIsRunningChanged(object sender, EventArgs<bool> e)
+        {
+            if (e.Value) return;
+
+            // The presenter raises connection status and log events while it shuts down, after the
+            // application has been disposed, so stop them reaching the view once the window stops
+            _presenter.MessageReceived -= OnMessageReceived;
+            _presenter.StatusChanged -= OnStatusChanged;
+            _presenter.ConnectionStatusChanged -= OnConnectionStatusChanged;
+            _presenter.ErrorOccurred -= OnErrorOccurred;
         }
     }
 }

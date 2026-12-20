@@ -165,7 +165,13 @@ namespace OSDP.Net.Tests.LineQuality
         {
             var markdown = LineQualityMarkdownReport.Render(BuildReport());
 
-            Assert.That(markdown, Does.Contain("--profile extended"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(markdown, Does.Contain("Re-run the test with the Extended profile"));
+
+                // The report is rendered by any front end, so it must not assume a command line.
+                Assert.That(markdown, Does.Not.Contain("--profile"));
+            });
         }
 
         [Test]

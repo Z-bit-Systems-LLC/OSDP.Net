@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using NUnit.Framework;
 using OSDP.Net.Messages;
@@ -97,7 +98,7 @@ public class MessageSpyParsingTest
         Assert.That(actual.Count, Is.EqualTo(1));
         var actualEntry = actual[0];
 
-        Assert.That(actualEntry.TimeStamp, Is.EqualTo(DateTime.Parse("2023-07-17 13:06:53.1417933")));
+        Assert.That(actualEntry.TimeStamp, Is.EqualTo(DateTime.Parse("2023-07-17 13:06:53.1417933", CultureInfo.InvariantCulture)));
         Assert.That(actualEntry.Direction, Is.EqualTo(TraceDirection.Output));
         Assert.That(actualEntry.Packet.Address, Is.EqualTo(0));
         Assert.That(actualEntry.TraceVersion, Is.EqualTo("1"));
@@ -116,11 +117,28 @@ public class MessageSpyParsingTest
         Assert.That(actual.Count, Is.EqualTo(1));
         var actualEntry = actual[0];
 
-        Assert.That(actualEntry.TimeStamp, Is.EqualTo(DateTime.Parse("2023-07-17 13:06:46.5794404")));
+        Assert.That(actualEntry.TimeStamp, Is.EqualTo(DateTime.Parse("2023-07-17 13:06:46.5794404", CultureInfo.InvariantCulture)));
         Assert.That(actualEntry.Direction, Is.EqualTo(TraceDirection.Input));
         Assert.That(actualEntry.Packet.Address, Is.EqualTo(0));
         Assert.That(actualEntry.TraceVersion, Is.EqualTo("1"));
         Assert.That(actualEntry.Source, Is.EqualTo("OSDP.Net"));
+    }
+
+    [Test]
+    public void ParseCaptureFile_SkipsFrameFragment()
+    {
+        // Arrange - libosdp-conformance can record the tail of a frame already in flight when tracing starts
+        var testEntries =
+            "{ \"timeSec\" : \"1792994554\", \"timeNano\" : \"038662209\", \"io\" : \"in\", \"data\" : \" 00 66\", \"osdpTraceVersion\":\"1\", \"osdpSource\":\"libosdp-conformance 1.111-0\" }\n" +
+            "{ \"timeSec\" : \"1792994554\", \"timeNano\" : \"578781808\", \"io\" : \"in\", \"data\" : \" ff 53 00 09 00 04 61 00 c0 66\", \"osdpTraceVersion\":\"1\", \"osdpSource\":\"libosdp-conformance 1.111-0\" }\n";
+        var messageSpy = new MessageSpy();
+
+        // Act
+        var actual = messageSpy.ParseCaptureFile(testEntries).ToArray();
+
+        // Assert
+        Assert.That(actual.Length, Is.EqualTo(1));
+        Assert.That(actual[0].Packet.CommandType, Is.EqualTo(CommandType.IdReport));
     }
 
     [Test]

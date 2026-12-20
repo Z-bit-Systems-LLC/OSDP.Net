@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.IO.Pipelines;
 using System.Linq;
 using System.Threading;
@@ -174,6 +176,31 @@ namespace OSDP.Net.Tests
                 TimeSpan.FromSeconds(3));
         }
 
+        [Test]
+        public async Task StopConnectionWhileWaitingToRetryOpenReturnsPromptlyTest()
+        {
+            // Arrange
+            int openAttempts = 0;
+            var failingConnection = new Mock<IOsdpConnection>();
+            failingConnection.Setup(connection => connection.Open())
+                .Callback(() => Interlocked.Increment(ref openAttempts))
+                .Throws(new IOException("Port is busy"));
+            failingConnection.Setup(connection => connection.Close()).Returns(Task.CompletedTask);
+
+            var panel = new ControlPanel(NullLoggerFactory.Instance);
+            Guid id = panel.StartConnection(failingConnection.Object);
+            panel.AddDevice(id, 0, true, false);
+            await TaskEx.WaitUntil(() => Volatile.Read(ref openAttempts) == 1, TimeSpan.FromMilliseconds(10),
+                TimeSpan.FromSeconds(3));
+
+            // Act
+            var stopwatch = Stopwatch.StartNew();
+            await panel.StopConnection(id);
+
+            // Assert: the bus waits 5 s between open attempts, and stopping must not wait it out
+            Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+        }
+
         [TestFixture]
         public class IdRequestCommandTest
         {
@@ -203,7 +230,7 @@ namespace OSDP.Net.Tests
             }
 
             [Test]
-            public void ThrowOnNakReplyTest()
+            public async Task ThrowOnNakReplyTest()
             {
                 var panel = new ControlPanel(NullLoggerFactory.Instance);
                 var idReportCommand = new IdReport();
@@ -215,7 +242,7 @@ namespace OSDP.Net.Tests
                 Guid id = panel.StartConnection(mockConnection.Object);
                 panel.AddDevice(id, 0, true, false);
 
-                var exception = Assert.ThrowsAsync<NackReplyException>(async () => await panel.IdReport(id, 0));
+                var exception = await Assert.ThrowsAsync<NackReplyException>(async () => await panel.IdReport(id, 0));
 
                 Assert.That(exception?.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnknownCommandCode));
             }
@@ -270,12 +297,15 @@ namespace OSDP.Net.Tests
 
                 public void Reply(PayloadData replyData)
                 {
-                    for (byte seq = 0; seq < 4; seq++)
+                    // A PD echoes the command's sequence number in its reply
+                    for (byte sequence = 0; sequence < 4; sequence++)
                     {
+                        var seq = sequence;
                         var replyMessage = new OutgoingMessage(0x80, new Control(seq, true, false), replyData);
 
                         _parent.Setup(x => x.WriteAsync(It.Is<byte[]>(
-                            messageData => IsMatchingCommandType(messageData, _command.Code)
+                            messageData => IsMatchingCommandType(messageData, _command.Code) &&
+                                           Sequence(messageData) == seq
                         ))).Returns(
                             async (byte[] _) =>
                                 await _parent._incomingData.Writer.WriteAsync(
@@ -290,6 +320,9 @@ namespace OSDP.Net.Tests
                         new IncomingMessage(messageData.Skip(1).ToArray(), new ACUMessageSecureChannel());
                     return receivedCommand.Type == commandType;
                 }
+
+                // The written command starts with the 0xFF driver byte, so the control byte is at index 5
+                private static byte Sequence(byte[] messageData) => (byte)(messageData[5] & 0x03);
 
                 private readonly MockConnection _parent;
                 private readonly CommandData _command;

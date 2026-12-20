@@ -24,12 +24,10 @@ public sealed class IntegrationConsts
 public class IntegrationTestFixtureBase
 {
     /// <summary>
-    /// Shortened offline threshold used during tests so offline-detection tests don't wait the
-    /// production 8 seconds. Kept comfortably above the library's 1-second offline reconnect backoff
-    /// (Bus) so a device does not flicker offline mid-handshake. Offline-timing tests express their
-    /// waits relative to this value.
+    /// The shortened offline threshold set for the whole test run by <see cref="TestTimingSetup"/>.
+    /// Offline-timing tests express their waits relative to this value.
     /// </summary>
-    protected static readonly TimeSpan TestOfflineThreshold = TimeSpan.FromSeconds(2);
+    protected static readonly TimeSpan TestOfflineThreshold = TestTimingSetup.OfflineThreshold;
 
     protected ILoggerFactory LoggerFactory;
 
@@ -50,9 +48,6 @@ public class IntegrationTestFixtureBase
     [SetUp]
     public void Setup()
     {
-        // Shorten the offline threshold so offline-detection tests don't wait the production 8s.
-        ConnectionTiming.OfflineThreshold = TestOfflineThreshold;
-
         // Each test gets spun up with its own console capture so we have to create
         // a new logger factory instance for every single test. Otherwise, the test runner
         // isn't able to associate stdout output with the particular test
@@ -76,8 +71,6 @@ public class IntegrationTestFixtureBase
         _acuConnection?.Dispose();
         _deviceConnection?.Dispose();
         LoggerFactory?.Dispose();
-
-        ConnectionTiming.OfflineThreshold = ConnectionTiming.DefaultOfflineThreshold;
     }
 
     protected async Task InitTestTargets(

@@ -4,6 +4,7 @@
     <Title>OSDP.Net</Title>
     <Description>OSDP.Net is a .NET framework implementation of the Open Supervised Device Protocol(OSDP).</Description>
     <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <LangVersion>default</LangVersion>
     <TargetFrameworks>net8.0;netstandard2.0;net10.0</TargetFrameworks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -22,12 +23,14 @@
 
   <ItemGroup>
     <None Include="Images\icon.png" Pack="true" PackagePath="" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
     <PackageReference Include="System.Memory" Version="4.6.3" />
     <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <PackageReference Include="System.Threading.Channels" Version="10.0.16" />
   </ItemGroup>
   
   <ItemGroup>
@@ -35,9 +38,6 @@
     <PackageReference Include="System.Collections.Immutable" Version="10.0.16" />
     <PackageReference Include="System.Formats.Cbor" Version="10.0.16" />
     <PackageReference Include="System.IO.Ports" Version="10.0.16" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
   </ItemGroup>
 

@@ -5,11 +5,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using PDConsole.FileTransfer;
 using Terminal.Gui.App;
-using Terminal.Gui.Configuration;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
-using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace PDConsole
 {
@@ -55,6 +53,7 @@ namespace PDConsole
                 Height = Dim.Fill(),
                 BorderStyle = LineStyle.None
             };
+            _mainWindow.IsRunningChanged += OnMainWindowIsRunningChanged;
 
             // Create the menu bar (hosted at the top of the main window)
             var menuBar = CreateMenuBar();
@@ -183,16 +182,6 @@ namespace PDConsole
                 Y = 3
             };
             _sendKeypadButton.Accepting += (_, e) => { SendKeypadClicked(); e.Handled = true; };
-
-            // The theme's Base scheme only defines Normal (yellow on blue), so Terminal.Gui derives the
-            // Editable role as yellow on dimmed yellow, which is hard to read. Use the classic
-            // Turbo Pascal input colors instead.
-            var inputScheme = new Scheme(SchemeManager.GetScheme(Schemes.Base))
-            {
-                Editable = new Attribute(Color.Black, Color.Cyan)
-            };
-            _cardDataField.SetScheme(inputScheme);
-            _keypadField.SetScheme(inputScheme);
 
             frame.Add(cardDataLabel, _cardDataField, _sendCardButton,
                      keypadLabel, _keypadField, _sendKeypadButton);
@@ -368,6 +357,18 @@ namespace PDConsole
             }
         }
 
+        private void OnMainWindowIsRunningChanged(object sender, EventArgs<bool> e)
+        {
+            if (e.Value) return;
+
+            // The controller stops the device while it shuts down, after the application has been
+            // disposed, so stop its events reaching the view once the window stops
+            _controller.CommandReceived -= OnCommandReceived;
+            _controller.StatusChanged -= OnStatusChanged;
+            _controller.ConnectionStatusChanged -= OnConnectionStatusChanged;
+            _controller.FileTransferChanged -= OnFileTransferChanged;
+            _controller.ErrorOccurred -= OnErrorOccurred;
+        }
 
         // Controller Event Handlers
         private void OnCommandReceived(object sender, CommandEvent e)
