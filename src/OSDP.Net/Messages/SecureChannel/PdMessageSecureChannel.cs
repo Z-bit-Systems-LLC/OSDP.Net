@@ -101,7 +101,17 @@ namespace OSDP.Net.Messages.SecureChannel
                 throw new TimeoutException("Timeout waiting for command message length");
             }
 
-            if (!await Bus.WaitForRestOfMessage(connection, commandBuffer, Bus.ExtractMessageLength(commandBuffer),
+            ushort messageLength = Bus.ExtractMessageLength(commandBuffer);
+
+            // A length too short to hold a header and check character can only come from line noise, so
+            // resynchronize on the next SOM (OSDP v2.2.2 subclause 5.8)
+            if (messageLength < IncomingMessage.MinimumMessageLength)
+            {
+                Logger?.LogDebug("Discarded a frame with a length of {Length}", messageLength);
+                return await ReadNextCommand(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!await Bus.WaitForRestOfMessage(connection, commandBuffer, messageLength,
                     cancellationToken).ConfigureAwait(false))
             {
                 throw new TimeoutException("Timeout waiting for command of reply message");
@@ -111,7 +121,17 @@ namespace OSDP.Net.Messages.SecureChannel
             // however long this PD's handlers take.
             _commandReceivedTimestamp = Stopwatch.GetTimestamp();
 
-            var command = new IncomingMessage(commandBuffer.ToArray().AsSpan(), this);
+            var rawCommand = commandBuffer.ToArray();
+            bool isDataCorrect = IncomingMessage.IsCheckCharacterCorrect(rawCommand);
+            byte address = (byte)(rawCommand[1] & Message.AddressMask);
+
+            // Frames for other PDs are ignored, including frames with a bad check byte.
+            if (address != Address && address != ControlPanel.ConfigurationAddress)
+            {
+                return await ReadNextCommand(cancellationToken).ConfigureAwait(false);
+            }
+
+            var command = new IncomingMessage(rawCommand.AsSpan(), this, isDataCorrect);
 
             if (command.Type != (byte)CommandType.Poll)
             {
@@ -148,7 +168,11 @@ namespace OSDP.Net.Messages.SecureChannel
 
         private async Task<bool> HandleCommand(IncomingMessage command)
         {
-            if (command.Address != Address && command.Address != ControlPanel.ConfigurationAddress) return true;
+            if (!command.IsDataCorrect)
+            {
+                await RejectBadCheckCharacters(command).ConfigureAwait(false);
+                return true;
+            }
 
             DropStaleSecureSessionOnConnectionRestart(command);
 
@@ -186,6 +210,26 @@ namespace OSDP.Net.Messages.SecureChannel
             {
                 ResetSecureChannelSession();
             }
+        }
+
+        /// <summary>
+        /// Answers a command whose checksum or CRC is wrong with an unencrypted osdp_NAK 0x01 (OSDP v2.2.2
+        /// Table 2, CKSUM/CRC_LSB). In a secure channel session, Annex D.6 lets the PD either ignore the
+        /// command or answer it with that NAK on SQN zero, ending the session. This PD answers, so the ACU
+        /// gets the same NAK as in clear text, and drops its session so that both sides start a new one.
+        /// </summary>
+        private Task RejectBadCheckCharacters(IncomingMessage command)
+        {
+            var nak = new Nak(ErrorCode.BadChecksumOrCrc);
+
+            if (!IsSecurityEstablished)
+            {
+                return SendReply(new OutgoingReply(command, nak), sendUnsecured: true);
+            }
+
+            ResetSecureChannelSession();
+            var sequenceZero = new Control(0, command.IsUsingCrc, hasSecurityControlBlock: false);
+            return SendReply(new OutgoingReply(command, sequenceZero, nak), sendUnsecured: true);
         }
 
         private PayloadData HandleInvalidMac()

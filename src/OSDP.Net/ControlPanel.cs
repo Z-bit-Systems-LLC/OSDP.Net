@@ -1259,7 +1259,11 @@ namespace OSDP.Net
             void EventHandler(object sender, ReplyEventArgs replyEventArgs)
             {
                 var reply = replyEventArgs.Reply;
-                if (!reply.MatchIssuingCommand(address, command.Code)) return;
+
+                // Only the reply to this call's own command, on this connection. A call that already has its
+                // reply leaves the next one to another call that sent the same command object.
+                if (source.Task.IsCompleted || reply.ConnectionId != connectionId ||
+                    !reply.IsReplyTo(address, command) || !reply.TryClaim()) return;
 
                 if (throwOnNak && replyEventArgs.Reply.ReplyMessage.Type == (byte)ReplyType.Nak)
                 {
@@ -1276,17 +1280,22 @@ namespace OSDP.Net
                 throw new ArgumentException("Connection could not be found", nameof(connectionId));
             }
 
+            // Withdraws the command if this call gives up on it, so that it is not sent later, such as when
+            // the PD comes back after an outage
+            using var giveUp = new CancellationTokenSource();
+
             ReplyReceived += EventHandler;
 
             try
             {
-                bus.SendCommand(address, command);
+                bus.SendCommand(address, command, giveUp.Token);
 
                 var task = await Task.WhenAny(
                     source.Task, Task.Delay(_replyResponseTimeout, cancellationToken)).ConfigureAwait(false);
 
                 if (source.Task != task)
                 {
+                    giveUp.Cancel();
                     throw task.IsCanceled 
                         ? new OperationCanceledException(cancellationToken)
                         : new TimeoutException();

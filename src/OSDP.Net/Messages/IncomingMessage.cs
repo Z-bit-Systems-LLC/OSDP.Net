@@ -22,8 +22,14 @@ namespace OSDP.Net.Messages
         /// <param name="data">Raw byte data received from the wire</param>
         /// <param name="channel">Message channel context</param>
         public IncomingMessage(ReadOnlySpan<byte> data, IMessageSecureChannel channel)
+            : this(data, channel, IsCheckCharacterCorrect(data))
+        {
+        }
+
+        internal IncomingMessage(ReadOnlySpan<byte> data, IMessageSecureChannel channel, bool isDataCorrect)
         {
             IsUsingDefaultKey = channel.IsUsingDefaultKey;
+            IsOSDP3 = channel.IsOSDP3;
 
             // TODO: way too much copying in this code, simplify it.
             _originalMessage = data.ToArray();
@@ -32,6 +38,18 @@ namespace OSDP.Net.Messages
             MessageType = data[1] < 0x80 ? MessageType.Command : MessageType.Reply;
             Sequence = (byte)(data[4] & 0x03);
             IsUsingCrc = Convert.ToBoolean(data[4] & 0x04);
+            IsDataCorrect = isDataCorrect;
+
+            // Line noise can change any byte of a frame that failed its check characters, including the
+            // security block length that the rest of the frame is sliced by. Only the header is read from
+            // one that no longer fits together, so the PD can still NAK it and tracing can still show it.
+            if (!isDataCorrect && !IsWellFormed(data))
+            {
+                Payload = [];
+                IsPayloadDecrypted = false;
+                return;
+            }
+
             ushort replyMessageFooterSize = (ushort)(IsUsingCrc ? 2 : 1);
             bool isSecureControlBlockPresent = Convert.ToBoolean(data[4] & 0x08);
             byte secureBlockSize = (byte)(isSecureControlBlockPresent ? data[5] : 0);
@@ -44,31 +62,41 @@ namespace OSDP.Net.Messages
 
             // OSDP 3 established messages: command/reply byte is encrypted inside the ciphertext
             bool isOSDP3Established = channel.IsOSDP3 && HasSecureData && channel.IsSecurityEstablished;
-            IsOSDP3 = channel.IsOSDP3;
             if (isOSDP3Established)
             {
-                // OSDP 3: no clear Type byte in header; ciphertext starts right after SCB
-                const int headerSize = 5; // SOM + ADDR + LEN(2) + CTRL
-                int ciphertextWithTagStart = headerSize + secureBlockSize;
-                int ciphertextWithTagLength = data.Length - ciphertextWithTagStart - replyMessageFooterSize;
-                var ciphertextWithTag = data.Slice(ciphertextWithTagStart, ciphertextWithTagLength).ToArray();
+                // The check characters are verified before the GCM tag, which is checked as the payload is
+                // decrypted. A damaged frame could not be authenticated, so it is not decrypted.
+                if (IsDataCorrect)
+                {
+                    // OSDP 3: no clear Type byte in header; ciphertext starts right after SCB
+                    const int headerSize = 5; // SOM + ADDR + LEN(2) + CTRL
+                    int ciphertextWithTagStart = headerSize + secureBlockSize;
+                    int ciphertextWithTagLength = data.Length - ciphertextWithTagStart - replyMessageFooterSize;
+                    var ciphertextWithTag = data.Slice(ciphertextWithTagStart, ciphertextWithTagLength).ToArray();
 
-                // Store the GCM tag for reference
-                Mac = ciphertextWithTag.AsSpan(
-                    ciphertextWithTag.Length - channel.AuthenticationTagSize,
-                    channel.AuthenticationTagSize).ToArray();
+                    // Store the GCM tag for reference
+                    Mac = ciphertextWithTag.AsSpan(
+                        ciphertextWithTag.Length - channel.AuthenticationTagSize,
+                        channel.AuthenticationTagSize).ToArray();
 
-                // DecodePayload handles GCM decryption and authentication validation
-                // Pass header bytes as AAD (Associated Authenticated Data) for GCM
-                var aad = data.Slice(0, ciphertextWithTagStart);
-                var decrypted = ((OSDP3MessageSecureChannel)channel).DecodePayload(ciphertextWithTag, aad);
-                Type = decrypted[0];
-                Payload = decrypted.Length > 1
-                    ? decrypted.AsSpan(1).ToArray()
-                    : Array.Empty<byte>();
+                    // DecodePayload handles GCM decryption and authentication validation
+                    // Pass header bytes as AAD (Associated Authenticated Data) for GCM
+                    var aad = data.Slice(0, ciphertextWithTagStart);
+                    var decrypted = ((OSDP3MessageSecureChannel)channel).DecodePayload(ciphertextWithTag, aad);
+                    Type = decrypted[0];
+                    Payload = decrypted.Length > 1
+                        ? decrypted.AsSpan(1).ToArray()
+                        : Array.Empty<byte>();
 
-                // GCM validates integrity during decryption; if we get here, it's valid
-                IsValidMac = true;
+                    // GCM validates integrity during decryption; if we get here, it's valid
+                    IsValidMac = true;
+                }
+                else
+                {
+                    Payload = [];
+                    IsPayloadDecrypted = false;
+                    IsValidMac = false;
+                }
             }
             else
             {
@@ -84,9 +112,28 @@ namespace OSDP.Net.Messages
                 Payload = data.Slice(MessageHeaderSize + secureBlockSize, data.Length -
                     MessageHeaderSize - secureBlockSize - replyMessageFooterSize -
                     (IsSecureMessage ? MacSize : 0)).ToArray();
+
+                // The check characters are verified before the MAC, and both before the payload is decrypted
+                if (IsSecureMessage)
+                {
+                    if (channel.IsSecurityEstablished && IsDataCorrect)
+                    {
+                        var mac = channel.GenerateMac(data.Slice(0, messageLength).ToArray(), true);
+                        IsValidMac = !IsSecureMessage || mac.Slice(0, MacSize).SequenceEqual(Mac?.ToArray());
+                    }
+                    else
+                    {
+                        IsValidMac = false;
+                    }
+                }
+                else
+                {
+                    IsValidMac = true;
+                }
+
                 if (Payload.Length > 0 && HasSecureData)
                 {
-                    if (channel.IsSecurityEstablished)
+                    if (channel.IsSecurityEstablished && IsDataCorrect && IsValidMac)
                     {
                         var paddedPayload = channel.DecodePayload(Payload);
                         var lastByteIdx = Payload.Length;
@@ -108,30 +155,52 @@ namespace OSDP.Net.Messages
                         IsPayloadDecrypted = false;
                     }
                 }
+            }
+        }
 
-                if (IsSecureMessage)
-                {
-                    if (channel.IsSecurityEstablished)
-                    {
-                        var mac = channel.GenerateMac(data.Slice(0, messageLength).ToArray(), true);
-                        IsValidMac = !IsSecureMessage ||
-                                     mac.Slice(0, MacSize).SequenceEqual(Mac?.ToArray());
-                    }
-                    else
-                    {
-                        IsValidMac = false;
-                    }
-                }
-                else
-                {
-                    IsValidMac = true;
-                }
+        /// <summary>
+        /// The shortest frame there can be: SOM, ADDR, LEN_LSB, LEN_MSB, CTRL, the command or reply code and
+        /// a checksum.
+        /// </summary>
+        internal const int MinimumMessageLength = 7;
+
+        internal static bool IsCheckCharacterCorrect(ReadOnlySpan<byte> data)
+        {
+            if (data.Length < MinimumMessageLength || data.Length != ConvertBytesToUnsignedShort(data.Slice(2, 2)))
+                return false;
+
+            bool isUsingCrc = Convert.ToBoolean(data[4] & 0x04);
+            if (isUsingCrc)
+            {
+                return data.Length >= 8 && CalculateCrc(data.Slice(0, data.Length - 2)) ==
+                    ConvertBytesToUnsignedShort(data.Slice(data.Length - 2, 2));
             }
 
-            IsDataCorrect = IsUsingCrc
-                ? CalculateCrc(data.Slice(0, data.Length - 2)) ==
-                  ConvertBytesToUnsignedShort(data.Slice(data.Length - 2, 2))
-                : CalculateChecksum(data.Slice(0, data.Length - 1).ToArray()) == data[data.Length - 1];
+            return CalculateChecksum(data.Slice(0, data.Length - 1).ToArray()) == data[data.Length - 1];
+        }
+
+        /// <summary>
+        /// Whether the security block, MAC and check characters that the control byte declares all fit in
+        /// the frame, so that it can be sliced into its fields.
+        /// </summary>
+        private static bool IsWellFormed(ReadOnlySpan<byte> data)
+        {
+            if (data.Length < MinimumMessageLength) return false;
+
+            int checkCharactersSize = Convert.ToBoolean(data[4] & 0x04) ? 2 : 1;
+            int securityBlockSize = 0;
+            int macSize = 0;
+            if (Convert.ToBoolean(data[4] & 0x08))
+            {
+                securityBlockSize = data[5];
+
+                // The block holds at least its own length and type bytes
+                if (securityBlockSize < 2) return false;
+
+                if (SecureSessionMessages.Contains(data[6])) macSize = MacSize;
+            }
+
+            return MessageHeaderSize + securityBlockSize + macSize + checkCharactersSize <= data.Length;
         }
 
         /// <summary>
@@ -197,8 +266,9 @@ namespace OSDP.Net.Messages
         /// </summary>
         /// <remarks>
         /// When <c>true</c>, the <see cref="Payload"/> contains decrypted data that can be parsed.
-        /// When <c>false</c>, the payload is still encrypted because the secure channel was not established
-        /// or the required key was not available.
+        /// When <c>false</c>, the payload is still encrypted because the secure channel was not established,
+        /// the required key was not available, or the frame failed its check characters or MAC. It is also
+        /// <c>false</c> for a frame too damaged to find its payload in, whose <see cref="Payload"/> is empty.
         /// </remarks>
         public bool IsPayloadDecrypted { get; private set; } = true;
 
@@ -231,7 +301,7 @@ namespace OSDP.Net.Messages
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurity ||
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.ReplyMessageWithDataSecurityOSDP3 ||
             SecurityBlockType == (byte)SecureChannel.SecurityBlockType.CommandMessageWithDataSecurityOSDP3;
-        
+
         private IEnumerable<byte> Mac { get; }
 
         /// <summary>
