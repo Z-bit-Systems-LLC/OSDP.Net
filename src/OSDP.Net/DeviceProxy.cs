@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using OSDP.Net.Messages;
 using OSDP.Net.Messages.SecureChannel;
 using OSDP.Net.Model.CommandData;
@@ -16,12 +17,13 @@ internal class DeviceProxy : IComparable<DeviceProxy>
 
     private readonly bool _useSecureChannel;
 
-    private ConcurrentQueue<CommandData> _commands = new();
+    private ConcurrentQueue<QueuedCommand> _commands = new();
     private int _counter = RetryAmount;
     private bool _counterIsBusyRetry;
     private DateTime _lastValidReply = DateTime.MinValue;
     private CommandData _retryCommand;
-    private CommandData _interruptedCommand;
+    private QueuedCommand _interruptedCommand;
+    private QueuedCommand _sentCommand;
 
     /// <summary>
     /// Represents a device with a specific address.
@@ -84,7 +86,8 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     /// <summary>
     /// Has one or more commands waiting in the queue
     /// </summary>
-    internal bool HasQueuedCommand => _interruptedCommand != null || _commands.Any();
+    internal bool HasQueuedCommand =>
+        _interruptedCommand is { IsWithdrawn: false } || _commands.Any(queued => !queued.IsWithdrawn);
 
     /// <summary>
     /// Takes over the commands waiting to be sent from the proxy that this one replaces when the connection
@@ -98,7 +101,12 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     internal void TakeOverCommands(DeviceProxy replaced, CommandData interruptedCommand = null)
     {
         _commands = replaced._commands;
-        _interruptedCommand = interruptedCommand;
+        if (interruptedCommand == null) return;
+
+        // It was taken from the queue, so keep the means of withdrawing it that came with it
+        _interruptedCommand = ReferenceEquals(interruptedCommand, replaced._sentCommand?.Command)
+            ? replaced._sentCommand
+            : new QueuedCommand(interruptedCommand, CancellationToken.None);
     }
     
     /// <inheritdoc />
@@ -120,7 +128,11 @@ internal class DeviceProxy : IComparable<DeviceProxy>
         {
             var saveCommand = _retryCommand;
             _retryCommand = null;
-            return new OutgoingMessage(Address, MessageControl, saveCommand);
+
+            if (!IsWithdrawn(saveCommand))
+            {
+                return new OutgoingMessage(Address, MessageControl, saveCommand);
+            }
         }
 
         if (isPolling)
@@ -145,14 +157,15 @@ internal class DeviceProxy : IComparable<DeviceProxy>
         }
 
         // Checked after the secure channel handshake, unlike a retry, so that it is sent in the new session
-        if (_interruptedCommand != null)
+        var interruptedCommand = _interruptedCommand;
+        _interruptedCommand = null;
+        if (interruptedCommand is { IsWithdrawn: false })
         {
-            var interruptedCommand = _interruptedCommand;
-            _interruptedCommand = null;
-            return new OutgoingMessage(Address, MessageControl, interruptedCommand);
+            _sentCommand = interruptedCommand;
+            return new OutgoingMessage(Address, MessageControl, interruptedCommand.Command);
         }
 
-        if (!_commands.TryDequeue(out var command) && isPolling)
+        if (!TryTakeNextQueuedCommand(out var command) && isPolling)
         {
             return new OutgoingMessage(Address, MessageControl, new NoPayloadCommandData(CommandType.Poll));
         }
@@ -162,10 +175,37 @@ internal class DeviceProxy : IComparable<DeviceProxy>
             : new OutgoingMessage(Address, MessageControl, new NoPayloadCommandData(CommandType.Poll));
     }
 
-    internal void SendCommand(CommandData command)
+    /// <summary>
+    /// Queues a command to send to the PD.
+    /// </summary>
+    /// <param name="command">The command to send.</param>
+    /// <param name="withdrawn">Cancelled when the caller waiting for the reply gives up on it. The command is
+    /// then not sent if it has not been yet, nor resent.</param>
+    internal void SendCommand(CommandData command, CancellationToken withdrawn = default)
     {
-        _commands.Enqueue(command);
+        _commands.Enqueue(new QueuedCommand(command, withdrawn));
     }
+
+    private bool TryTakeNextQueuedCommand(out CommandData command)
+    {
+        while (_commands.TryDequeue(out var queued))
+        {
+            if (queued.IsWithdrawn) continue;
+
+            _sentCommand = queued;
+            command = queued.Command;
+            return true;
+        }
+
+        command = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the caller waiting for the reply to a command taken from the queue has given up on it.
+    /// </summary>
+    private bool IsWithdrawn(CommandData command) =>
+        _sentCommand is { IsWithdrawn: true } && ReferenceEquals(command, _sentCommand.Command);
 
     /// <summary>
     /// Store command for retry
@@ -254,6 +294,17 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     internal ReadOnlySpan<byte> GenerateMac(ReadOnlySpan<byte> message, bool isIncoming)
     {
         return MessageSecureChannel.GenerateMac(message, isIncoming);
+    }
+
+    /// <summary>
+    /// A command waiting to be sent, and the token that withdraws it when the caller waiting for its reply
+    /// gives up on it.
+    /// </summary>
+    private sealed class QueuedCommand(CommandData command, CancellationToken withdrawn)
+    {
+        public CommandData Command { get; } = command;
+
+        public bool IsWithdrawn => withdrawn.IsCancellationRequested;
     }
 }
 

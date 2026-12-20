@@ -16,7 +16,7 @@ namespace OSDP.Net.Tests.Utilities;
 
 /// <summary>
 /// A connection to a fake PD that answers each clear-text command the ACU sends with the reply that a
-/// script picks, and records the commands it receives.
+/// script picks, and records the commands it receives. When the script returns null, the PD does not answer.
 /// </summary>
 internal sealed class ScriptedPdConnection(Func<IncomingMessage, ScriptedReply> script) : IOsdpConnection
 {
@@ -60,6 +60,8 @@ internal sealed class ScriptedPdConnection(Func<IncomingMessage, ScriptedReply> 
         Commands.Enqueue(command);
 
         var reply = script(command);
+        if (reply == null) return;
+
         var message = new OutgoingMessage((byte)(command.Address | 0x80),
             new Control(reply.Sequence, command.IsUsingCrc, false), reply.Data);
 

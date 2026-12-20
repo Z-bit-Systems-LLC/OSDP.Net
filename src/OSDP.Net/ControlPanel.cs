@@ -1137,17 +1137,22 @@ namespace OSDP.Net
                 throw new ArgumentException("Connection could not be found", nameof(connectionId));
             }
 
+            // Withdraws the command if this call gives up on it, so that it is not sent later, such as when
+            // the PD comes back after an outage
+            using var giveUp = new CancellationTokenSource();
+
             ReplyReceived += EventHandler;
 
             try
             {
-                bus.SendCommand(address, command);
+                bus.SendCommand(address, command, giveUp.Token);
 
                 var task = await Task.WhenAny(
                     source.Task, Task.Delay(_replyResponseTimeout, cancellationToken)).ConfigureAwait(false);
 
                 if (source.Task != task)
                 {
+                    giveUp.Cancel();
                     throw task.IsCanceled 
                         ? new OperationCanceledException(cancellationToken)
                         : new TimeoutException();

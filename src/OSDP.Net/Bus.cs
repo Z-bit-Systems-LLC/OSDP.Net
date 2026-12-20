@@ -107,10 +107,12 @@ namespace OSDP.Net
         /// </summary>
         /// <param name="address">Address of the device to send the command</param>
         /// <param name="command">The data for the command</param>
-        public void SendCommand(byte address, CommandData command)
+        /// <param name="withdrawn">Cancelled when the caller waiting for the reply gives up on it. The command
+        /// is then not sent if it has not been yet, nor resent.</param>
+        public void SendCommand(byte address, CommandData command, CancellationToken withdrawn = default)
         {
-            var foundDevice = _configuredDevices.First(device => device.Address == address);            
-            foundDevice.SendCommand(command);
+            var foundDevice = _configuredDevices.First(device => device.Address == address);
+            foundDevice.SendCommand(command, withdrawn);
             SignalCommandAvailable();
         }
 
