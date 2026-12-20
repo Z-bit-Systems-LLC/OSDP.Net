@@ -216,6 +216,13 @@ namespace OSDP.Net
         }
 
         /// <summary>
+        /// The secure channel version that the device uses.
+        /// </summary>
+        /// <param name="address">Address of the device</param>
+        internal SecureChannelVersion SecureChannelVersionOf(byte address) =>
+            _configuredDevices.First(device => device.Address == address).SecureChannelVersion;
+
+        /// <summary>
         /// Start polling the devices on the bus
         /// </summary>
         /// <returns></returns>

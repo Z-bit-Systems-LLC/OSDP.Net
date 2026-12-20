@@ -687,13 +687,39 @@ namespace OSDP.Net
         /// <summary>
         ///  Send a command that sets the encryption key configuration on a PD.
         /// </summary>
+        /// <remarks>
+        /// The key must be a base key for the secure channel version the device was added with: a 16-byte
+        /// <see cref="KeyType.SecureChannelBaseKey"/> for OSDP 2, or a 32-byte
+        /// <see cref="KeyType.SecureChannelBaseKeyAes256"/> for OSDP 3.
+        /// </remarks>
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>
         /// <param name="encryptionKeyConfiguration">Data for the encryption key configuration on the PD.</param>
         /// <returns><c>true</c> if successful, <c>false</c> otherwise.</returns>
+        /// <exception cref="ArgumentException">The key is not a base key for the device's secure channel
+        /// version.</exception>
         public async Task<bool> EncryptionKeySet(Guid connectionId, byte address,
             EncryptionKeyConfiguration encryptionKeyConfiguration)
         {
+            if (encryptionKeyConfiguration == null)
+            {
+                throw new ArgumentNullException(nameof(encryptionKeyConfiguration));
+            }
+
+            if (!_buses.TryGetValue(connectionId, out var bus))
+            {
+                throw new ArgumentException("Connection could not be found", nameof(connectionId));
+            }
+
+            var secureChannelVersion = bus.SecureChannelVersionOf(address);
+            if (!encryptionKeyConfiguration.IsBaseKeyFor(secureChannelVersion))
+            {
+                throw new ArgumentException(secureChannelVersion == SecureChannelVersion.OSDP3
+                    ? $"An OSDP 3 device takes a 32-byte key of type {KeyType.SecureChannelBaseKeyAes256}."
+                    : $"An OSDP 2 device takes a 16-byte key of type {KeyType.SecureChannelBaseKey}.",
+                    nameof(encryptionKeyConfiguration));
+            }
+
             var reply = await SendCommand(connectionId, address, encryptionKeyConfiguration).ConfigureAwait(false);
 
             return reply.Type == (byte)ReplyType.Ack;

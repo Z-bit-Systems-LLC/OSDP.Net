@@ -305,17 +305,19 @@ var deviceConfig = new DeviceConfiguration(new ClientIdentification([0x12, 0x34,
 ### Updating Security Keys
 
 ```csharp
-// ACU can update device security key
-var newKey = new byte[16]; // Your new 16-byte key
-new Random().NextBytes(newKey);
+// ACU can update device security key: a 16-byte key for OSDP 2
+var newKey = RandomNumberGenerator.GetBytes(16);
+var keyConfig = new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKey, newKey);
 
-var keyConfig = new EncryptionKeyConfiguration
-{
-    KeyData = newKey
-};
+// or a 32-byte AES-256 key for OSDP 3
+// var newKey = RandomNumberGenerator.GetBytes(32);
+// var keyConfig = new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKeyAes256, newKey);
 
 await controlPanel.EncryptionKeySet(connectionId, deviceAddress, keyConfig);
 ```
+
+`EncryptionKeySet` throws an `ArgumentException` for a key that doesn't suit the secure channel version the
+device was added with.
 
 ## Command and Reply Handling
 

@@ -710,17 +710,19 @@ namespace ACUConsole
 
         public async Task SendEncryptionKeySet(byte address, byte[] key)
         {
-            // A 32-byte key is an OSDP 3 AES-256 SCBK (KeyType 0x02 per the OSDP 3 Annex);
-            // a 16-byte key is the OSDP 2 AES-128 SCBK (KeyType 0x01).
-            var keyType = key.Length == 32 ? KeyType.SecureChannelBaseKeyAes256 : KeyType.SecureChannelBaseKey;
+            // An OSDP 3 device takes an AES-256 SCBK (KeyType 0x02 per the OSDP 3 Annex), an OSDP 2 device an
+            // AES-128 SCBK (KeyType 0x01). The control panel turns down a key of the wrong length.
+            var device = _settings.Devices.FirstOrDefault(d => d.Address == address);
+            var keyType = device?.SecureChannelVersion == SecureChannelVersion.OSDP3
+                ? KeyType.SecureChannelBaseKeyAes256
+                : KeyType.SecureChannelBaseKey;
             var keyConfig = new EncryptionKeyConfiguration(keyType, key);
-            var result = await ExecuteCommand("Encryption Key Configuration", address, 
+            var result = await ExecuteCommand("Encryption Key Configuration", address,
                 () => _controlPanel.EncryptionKeySet(_connectionId, address, keyConfig));
-            
+
             if (result)
             {
                 _lastNak.TryRemove(address, out _);
-                var device = _settings.Devices.FirstOrDefault(d => d.Address == address);
                 if (device != null)
                 {
                     device.UseSecureChannel = true;

@@ -3,7 +3,7 @@
 ## Summary
 
 OSDP.Net's Peripheral Device (PD) implementation has been systematically validated against
-the OSDP 2.2.2 specification. **77 compliance-focused integration tests** verify conformance
+the OSDP 2.2.2 specification. **79 compliance-focused integration tests** verify conformance
 across mandatory commands, error handling, timing, security channel, and optional features.
 
 | Category | Tests | Status |
@@ -11,9 +11,9 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | Mandatory Commands & Protocol State Machine | 42 | Pass |
 | Error Handling / NAK Codes | 12 | Pass |
 | Timing Compliance | 13 | Pass |
-| Security Channel | 12 | Pass |
+| Security Channel | 14 | Pass |
 | Optional Features | 10 | Pass |
-| **Total** | **77** | **All Pass** |
+| **Total** | **79** | **All Pass** |
 
 ## Compliance Matrix
 
@@ -64,7 +64,7 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | osdp_BUZ (0x6A) | 7.12 | `PdRejectsUnimplementedBuzzerCommand` (NAK 0x03) | Pass (NAK) |
 | osdp_TEXT (0x6B) | 7.13 | `PdRejectsUnimplementedTextOutputCommand` (NAK 0x03) | Pass (NAK) |
 | osdp_COMSET (0x6E) | 7.10 | `ComSet_AddressChangeAccepted`, `ComSet_BaudRateChangeAccepted`, `ComSet_AddressChangeAndReconnect`, `ComSet_RejectsInvalidBaudRate` | Pass |
-| osdp_KEYSET (0x75) | 7.15 | `KeySet_UpdatesKeyAndReconnectsSuccessfully`, `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |
+| osdp_KEYSET (0x75) | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully`, `KeySet_OldKeyNoLongerWorksAfterUpdate`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` | Pass |
 
 ### Section 7.16 - osdp_NAK Error Codes
 
@@ -73,6 +73,7 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | 0x03 | UnknownCommandCode | `PdReturnsNak_UnknownCommandCode_*` (3 tests) | Pass |
 | 0x05 | DoesNotSupportSecurityBlock | `PdReturnsNak_DoesNotSupportSecurityBlock_*` (2 tests) | Pass |
 | 0x06 | CommunicationSecurityNotMet | `PdReturnsNak_CommunicationSecurityNotMet_*` (3 tests) | Pass |
+| 0x09 | UnableToProcessCommand | `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` (osdp_KEYSET with a key the PD's secure channel cannot use) | Pass |
 | - | PD recovery after NAK | `PdContinuesNormally_AfterReturningNak`, `PdReturnsCorrectNakErrorCode_ForMultipleUnimplementedCommands` | Pass |
 
 #### NAK Codes Not Testable via Integration Stack
@@ -111,6 +112,7 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | Commands over secure channel | D.1 | `SecureChannel_CommandsWorkAfterEstablishment` | Pass |
 | Key update via KEYSET | 7.15 | `KeySet_UpdatesKeyAndReconnectsSuccessfully` | Pass |
 | Old key rejected after update | 7.15 | `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |
+| KEYSET key must suit the secure channel version (16-byte type 0x01 for OSDP 2, 32-byte type 0x02 for OSDP 3) | D.2.1 | `KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` | Pass |
 | Install mode → full security | D.1.3 | `SecurityModeTransition_InstallModeToFullSecurity` | Pass |
 | SC re-establishment | D.1 | `SecureChannel_ReEstablishedAfterDisconnect` | Pass |
 | Repeated handshakes | D.1 | `SecureChannel_MultipleHandshakesSucceed` | Pass |
@@ -154,7 +156,7 @@ OSDP 2.2.2 basic compliance.
 | osdp_BUSY reply | PD Device class lacks automatic BUSY generation; ACU handles BUSY correctly |
 | Packet-level validation | Would require message interceptor for raw byte inspection |
 | NAK codes 0x01, 0x02, 0x04 | Require transport-level corruption or sequence manipulation |
-| NAK codes 0x07, 0x08, 0x09 | Not triggered by default Device handlers |
+| NAK codes 0x07, 0x08 | Not triggered by default Device handlers |
 
 ## Running the Tests
 
@@ -177,7 +179,7 @@ dotnet test --filter "Category=Compliance.Optional"
 | `MandatoryCommandTests.cs` | 2 | 18 | All mandatory commands, secure + unsecure |
 | `ErrorHandlingTests.cs` | 3 | 12 | NAK error codes 0x03, 0x05, 0x06 |
 | `TimingComplianceTests.cs` | 4 | 13 | REPLY_DELAY, offline timeout |
-| `SecurityChannelComplianceTests.cs` | 5 | 12 | Handshake, key lifecycle, mode transitions |
+| `SecurityChannelComplianceTests.cs` | 5 | 14 | Handshake, key lifecycle, mode transitions |
 | `OptionalFeatureTests.cs` | 6 | 10 | Capabilities, COMSET, optional commands |
 
 ## Conclusion

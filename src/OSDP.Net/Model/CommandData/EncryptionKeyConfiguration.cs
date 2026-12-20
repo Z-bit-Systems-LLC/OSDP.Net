@@ -15,7 +15,7 @@ namespace OSDP.Net.Model.CommandData
         /// Initializes a new instance of the <see cref="EncryptionKeyConfiguration"/> class.
         /// </summary>
         /// <param name="keyType">Type of the key.</param>
-        /// <param name="keyData">16 bytes of key data.</param>
+        /// <param name="keyData">The key data: 16 bytes for an OSDP 2 base key, 32 bytes for an OSDP 3 base key.</param>
         public EncryptionKeyConfiguration(KeyType keyType, byte[] keyData)
         {
             KeyType = keyType;
@@ -28,9 +28,20 @@ namespace OSDP.Net.Model.CommandData
         public KeyType KeyType { get; }
 
         /// <summary>
-        /// Gets 16 bytes of key data.
+        /// Gets the key data: 16 bytes for an OSDP 2 base key, 32 bytes for an OSDP 3 base key.
         /// </summary>
         public byte[] KeyData { get; }
+
+        /// <summary>
+        /// Whether this is a secure channel base key that the given secure channel version can use: a 16-byte
+        /// <see cref="Model.CommandData.KeyType.SecureChannelBaseKey"/> for OSDP 2, or a 32-byte
+        /// <see cref="Model.CommandData.KeyType.SecureChannelBaseKeyAes256"/> for OSDP 3.
+        /// </summary>
+        /// <param name="secureChannelVersion">The secure channel version that is to use the key.</param>
+        internal bool IsBaseKeyFor(SecureChannelVersion secureChannelVersion) =>
+            secureChannelVersion == SecureChannelVersion.OSDP3
+                ? KeyType == KeyType.SecureChannelBaseKeyAes256 && KeyData?.Length == 32
+                : KeyType == KeyType.SecureChannelBaseKey && KeyData?.Length == 16;
 
         /// <inheritdoc />
         public override CommandType CommandType => CommandType.KeySet;

@@ -38,6 +38,10 @@ OSDP 3 follows the same 4-step handshake pattern as OSDP 2 (CHLNG, CCRYPT, SCRYP
 > (EDHOC-style ML-KEM-768 / ML-DSA-44), which derives the SCBK from a mutually authenticated key
 > exchange.
 
+> **Rotating the SCBK.** osdp_KEYSET carries an OSDP 3 key as key type `0x02` (AES-256 SCBK, per the
+> OSDP 3 Annex, Table 2) with a length of 32. An OSDP 3 PD answers any other key type or length with
+> osdp_NAK `0x09`, and the ACU refuses to send one.
+
 ## 2. OSDP 3 vs OSDP 2 at a Glance
 
 | Aspect | OSDP 2 | OSDP 3 |

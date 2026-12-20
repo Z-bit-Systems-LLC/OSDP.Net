@@ -73,7 +73,8 @@ and sent on the next poll.
 The library runs the Secure Channel handshake itself. On the ACU, pass `useSecureChannel: true` (and a
 `secureChannelKey`, or the default installation key is used) to OSDP.Net.ControlPanel.AddDevice, then
 watch `IsSecureChannelEstablished` on OSDP.Net.ControlPanel.ConnectionStatusChanged. To give a PD its own
-key, call OSDP.Net.ControlPanel.EncryptionKeySet while the channel is secure. On the PD, set
+key, call OSDP.Net.ControlPanel.EncryptionKeySet while the channel is secure: a 16-byte key for OSDP 2,
+or a 32-byte key of type `SecureChannelBaseKeyAes256` for OSDP 3. On the PD, set
 OSDP.Net.DeviceConfiguration.RequireSecurity and OSDP.Net.DeviceConfiguration.SecurityKey.
 
 ## Errors

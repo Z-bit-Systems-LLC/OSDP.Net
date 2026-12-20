@@ -17,6 +17,12 @@ public sealed class IntegrationConsts
 {
     public static readonly byte[] NonDefaultSCBK = [0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0x1, 0x2, 0x3, 0x4, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf];
     public static readonly byte[] DefaultSCBK = "0123456789:;<=>?"u8.ToArray();
+
+    public static readonly byte[] OSDP3SCBK =
+    [
+        0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F,
+        0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F
+    ];
     public const int DefaultTestBaud = 9600;
     public const byte DefaultTestDeviceAddr = 0;
 }
@@ -187,7 +193,8 @@ public class IntegrationTestFixtureBase
     }
 
     protected void AddDeviceToPanel(
-        byte[] securityKey = null, byte? address = null, bool useSecureChannel = true, bool useCrc = true)
+        byte[] securityKey = null, byte? address = null, bool useSecureChannel = true, bool useCrc = true,
+        SecureChannelVersion secureChannelVersion = SecureChannelVersion.OSDP2)
     {
         if (address != null)
         {
@@ -195,7 +202,8 @@ public class IntegrationTestFixtureBase
         }
 
         _deviceOnlineCompletionSource = new TaskCompletionSource<bool>();
-        TargetPanel.AddDevice(ConnectionId, DeviceAddress, useCrc, useSecureChannel, securityKey);
+        TargetPanel.AddDevice(ConnectionId, DeviceAddress, useCrc, useSecureChannel, securityKey,
+            secureChannelVersion);
     }
 
     protected void RemoveDeviceFromPanel()
@@ -225,6 +233,22 @@ public class IntegrationTestFixtureBase
     {
         var capabilities = await TargetPanel.DeviceCapabilities(ConnectionId, DeviceAddress);
         Assert.That(capabilities, Is.Not.Null);
+    }
+
+    /// <summary>
+    /// Brings the device online on a secure channel of the given version, with the PD requiring security.
+    /// </summary>
+    protected async Task StartSecureSession(SecureChannelVersion secureChannelVersion, byte[] securityKey)
+    {
+        await InitTestTargets(cfg =>
+        {
+            cfg.SecurityKey = securityKey;
+            cfg.SecureChannelVersion = secureChannelVersion;
+            cfg.RequireSecurity = true;
+        });
+
+        AddDeviceToPanel(securityKey, secureChannelVersion: secureChannelVersion);
+        await WaitForDeviceOnlineStatus();
     }
 
     protected async Task SetupCheckpointForExpectedTestEvent(TestEventType eventType, int timeout = 3000)

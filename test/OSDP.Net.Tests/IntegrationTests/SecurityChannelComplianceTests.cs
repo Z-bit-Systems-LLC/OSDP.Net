@@ -1,7 +1,9 @@
 using System;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using OSDP.Net.Messages.SecureChannel;
 using OSDP.Net.Model.CommandData;
+using OSDP.Net.Model.ReplyData;
 
 namespace OSDP.Net.Tests.IntegrationTests;
 
@@ -152,6 +154,25 @@ public class SecureChannelComplianceTests : IntegrationTestFixtureBase
     // OSDP 2.2.2 Section 7.15 - osdp_KEYSET
     // PD must accept key updates and use the new key for subsequent connections.
 
+    private static readonly byte[] NewOSDP2Key =
+        [0xF0, 0xE1, 0xD2, 0xC3, 0xB4, 0xA5, 0x96, 0x87, 0x78, 0x69, 0x5A, 0x4B, 0x3C, 0x2D, 0x1E, 0x0F];
+
+    private static readonly byte[] NewOSDP3Key =
+    [
+        0xF0, 0xE1, 0xD2, 0xC3, 0xB4, 0xA5, 0x96, 0x87, 0x78, 0x69, 0x5A, 0x4B, 0x3C, 0x2D, 0x1E, 0x0F,
+        0x0F, 0x1E, 0x2D, 0x3C, 0x4B, 0x5A, 0x69, 0x78, 0x87, 0x96, 0xA5, 0xB4, 0xC3, 0xD2, 0xE1, 0xF0
+    ];
+
+    private static byte[] CurrentKey(SecureChannelVersion version) =>
+        version == SecureChannelVersion.OSDP3 ? IntegrationConsts.OSDP3SCBK : IntegrationConsts.NonDefaultSCBK;
+
+    private static byte[] NewKey(SecureChannelVersion version) =>
+        version == SecureChannelVersion.OSDP3 ? NewOSDP3Key : NewOSDP2Key;
+
+    private static EncryptionKeyConfiguration NewKeySet(SecureChannelVersion version) =>
+        new(version == SecureChannelVersion.OSDP3 ? KeyType.SecureChannelBaseKeyAes256 : KeyType.SecureChannelBaseKey,
+            NewKey(version));
+
     [Test]
     public async Task KeySet_UpdatesKeyAndReconnectsSuccessfully()
     {
@@ -206,6 +227,47 @@ public class SecureChannelComplianceTests : IntegrationTestFixtureBase
         RemoveDeviceFromPanel();
         AddDeviceToPanel(IntegrationConsts.NonDefaultSCBK);
         await AssertPanelRemainsDisconnected();
+    }
+
+    [TestCase(SecureChannelVersion.OSDP2, KeyType.SecureChannelBaseKeyAes256, 32)]
+    [TestCase(SecureChannelVersion.OSDP2, KeyType.SecureChannelBaseKey, 32)]
+    [TestCase(SecureChannelVersion.OSDP3, KeyType.SecureChannelBaseKey, 16)]
+    [TestCase(SecureChannelVersion.OSDP3, KeyType.SecureChannelBaseKeyAes256, 16)]
+    public async Task KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu(SecureChannelVersion version,
+        KeyType keyType, int keyLength)
+    {
+        await StartSecureSession(version, CurrentKey(version));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => TargetPanel.EncryptionKeySet(ConnectionId, DeviceAddress,
+            new EncryptionKeyConfiguration(keyType, new byte[keyLength])));
+
+        // The session goes on with the current key
+        await AssertPanelToDeviceCommsAreHealthy();
+    }
+
+    [TestCase(SecureChannelVersion.OSDP2, SecureChannelVersion.OSDP3)]
+    [TestCase(SecureChannelVersion.OSDP3, SecureChannelVersion.OSDP2)]
+    public async Task KeySet_KeyThePdCannotUse_IsTurnedDownByPd(SecureChannelVersion pdVersion,
+        SecureChannelVersion keyVersion)
+    {
+        // Over a clear connection, so the ACU can be told that the device takes the other version's key
+        await InitTestTargets(cfg =>
+        {
+            cfg.SecurityKey = CurrentKey(pdVersion);
+            cfg.SecureChannelVersion = pdVersion;
+            cfg.RequireSecurity = false;
+        });
+        AddDeviceToPanel(useSecureChannel: false, secureChannelVersion: keyVersion);
+        await WaitForDeviceOnlineStatus();
+
+        var exception = await Assert.ThrowsAsync<NackReplyException>(() =>
+            TargetPanel.EncryptionKeySet(ConnectionId, DeviceAddress, NewKeySet(keyVersion)));
+        Assert.That(exception!.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
+
+        // The PD still takes its current key
+        RemoveDeviceFromPanel();
+        AddDeviceToPanel(CurrentKey(pdVersion), secureChannelVersion: pdVersion);
+        await WaitForDeviceOnlineStatus();
     }
 
     // OSDP 2.2.2 - Security Mode Transitions
