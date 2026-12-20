@@ -37,6 +37,18 @@ namespace OSDP.Net.Messages
             MessageType = data[1] < 0x80 ? MessageType.Command : MessageType.Reply;
             Sequence = (byte)(data[4] & 0x03);
             IsUsingCrc = Convert.ToBoolean(data[4] & 0x04);
+            IsDataCorrect = isDataCorrect;
+
+            // Line noise can change any byte of a frame that failed its check characters, including the
+            // security block length that the rest of the frame is sliced by. Only the header is read from
+            // one that no longer fits together, so the PD can still NAK it and tracing can still show it.
+            if (!isDataCorrect && !IsWellFormed(data))
+            {
+                Payload = [];
+                IsPayloadDecrypted = false;
+                return;
+            }
+
             ushort replyMessageFooterSize = (ushort)(IsUsingCrc ? 2 : 1);
             bool isSecureControlBlockPresent = Convert.ToBoolean(data[4] & 0x08);
             byte secureBlockSize = (byte)(isSecureControlBlockPresent ? data[5] : 0);
@@ -54,10 +66,7 @@ namespace OSDP.Net.Messages
                 MessageHeaderSize - secureBlockSize - replyMessageFooterSize -
                 (IsSecureMessage ? MacSize : 0)).ToArray();
 
-            // Check the integrity before touching encrypted payload data. A corrupt frame
-            // must still be representable so the PD can reject it and tracing can inspect it.
-            IsDataCorrect = isDataCorrect;
-
+            // The check characters are verified before the MAC, and both before the payload is decrypted
             if (IsSecureMessage)
             {
                 if (channel.IsSecurityEstablished && IsDataCorrect)
@@ -101,9 +110,16 @@ namespace OSDP.Net.Messages
             }
         }
 
+        /// <summary>
+        /// The shortest frame there can be: SOM, ADDR, LEN_LSB, LEN_MSB, CTRL, the command or reply code and
+        /// a checksum.
+        /// </summary>
+        internal const int MinimumMessageLength = 7;
+
         internal static bool IsCheckCharacterCorrect(ReadOnlySpan<byte> data)
         {
-            if (data.Length < 7 || data.Length != ConvertBytesToUnsignedShort(data.Slice(2, 2))) return false;
+            if (data.Length < MinimumMessageLength || data.Length != ConvertBytesToUnsignedShort(data.Slice(2, 2)))
+                return false;
 
             bool isUsingCrc = Convert.ToBoolean(data[4] & 0x04);
             if (isUsingCrc)
@@ -113,6 +129,30 @@ namespace OSDP.Net.Messages
             }
 
             return CalculateChecksum(data.Slice(0, data.Length - 1).ToArray()) == data[data.Length - 1];
+        }
+
+        /// <summary>
+        /// Whether the security block, MAC and check characters that the control byte declares all fit in
+        /// the frame, so that it can be sliced into its fields.
+        /// </summary>
+        private static bool IsWellFormed(ReadOnlySpan<byte> data)
+        {
+            if (data.Length < MinimumMessageLength) return false;
+
+            int checkCharactersSize = Convert.ToBoolean(data[4] & 0x04) ? 2 : 1;
+            int securityBlockSize = 0;
+            int macSize = 0;
+            if (Convert.ToBoolean(data[4] & 0x08))
+            {
+                securityBlockSize = data[5];
+
+                // The block holds at least its own length and type bytes
+                if (securityBlockSize < 2) return false;
+
+                if (SecureSessionMessages.Contains(data[6])) macSize = MacSize;
+            }
+
+            return MessageHeaderSize + securityBlockSize + macSize + checkCharactersSize <= data.Length;
         }
 
         /// <summary>
@@ -171,8 +211,9 @@ namespace OSDP.Net.Messages
         /// </summary>
         /// <remarks>
         /// When <c>true</c>, the <see cref="Payload"/> contains decrypted data that can be parsed.
-        /// When <c>false</c>, the payload is still encrypted because the secure channel was not established
-        /// or the required key was not available.
+        /// When <c>false</c>, the payload is still encrypted because the secure channel was not established,
+        /// the required key was not available, or the frame failed its check characters or MAC. It is also
+        /// <c>false</c> for a frame too damaged to find its payload in, whose <see cref="Payload"/> is empty.
         /// </remarks>
         public bool IsPayloadDecrypted { get; private set; } = true;
 

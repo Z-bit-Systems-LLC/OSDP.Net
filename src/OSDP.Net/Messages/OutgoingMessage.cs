@@ -110,7 +110,16 @@ internal class OutgoingMessage : Message
 internal class OutgoingReply : OutgoingMessage
 {
     internal OutgoingReply(IncomingMessage command, PayloadData replyPayload) :
-        base((byte)(command.Address | 0x80), command.ControlBlock, replyPayload)
+        this(command, command.ControlBlock, replyPayload)
+    {
+    }
+
+    /// <summary>
+    /// A reply whose control block differs from the command's, such as one sent on SQN zero to reset the
+    /// connection.
+    /// </summary>
+    internal OutgoingReply(IncomingMessage command, Control controlBlock, PayloadData replyPayload) :
+        base((byte)(command.Address | 0x80), controlBlock, replyPayload)
     {
         Command = command;
     }
