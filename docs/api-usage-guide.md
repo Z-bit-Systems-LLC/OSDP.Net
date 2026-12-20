@@ -317,7 +317,9 @@ await controlPanel.EncryptionKeySet(connectionId, deviceAddress, keyConfig);
 ```
 
 `EncryptionKeySet` throws an `ArgumentException` for a key that doesn't suit the secure channel version the
-device was added with.
+device was added with. Once the PD accepts the key, the control panel ends the secure channel session and
+starts a new one with the new key. The PD uses its old key until then. Store the new key, so that the device
+is added with it the next time the ACU starts.
 
 ## Command and Reply Handling
 

@@ -490,12 +490,13 @@ public class Device : IDisposable
     /// If deriving PD class is intending to support secure connections, it MUST override
     /// this method to provide its own means of persisting a newly set security key 
     /// which was sent by the ACU. The base `Device` class will automatically pick up the new key
-    /// for future connections if this function returns a successful Ack response.
+    /// for the next secure channel session and for future connections if this function returns a
+    /// successful Ack response.
     /// It is only called with a key that the device's secure channel version can use: a 16-byte key of
     /// type 0x01 for OSDP 2, or a 32-byte key of type 0x02 for OSDP 3. Any other key is turned down with
     /// an osdp_NAK 0x09 before this is called.
-    /// NOTE: Any existing connections will continue to use the previous key. It is up to the
-    /// ACU to drop a connection and reconnect if it wishes to do so
+    /// NOTE: The current secure channel session continues with the previous key until the ACU starts
+    /// a new one. An OSDP.Net ACU does that as soon as it receives the Ack.
     /// </summary>
     /// <param name="commandPayload">The key settings command payload.</param>
     /// <returns>

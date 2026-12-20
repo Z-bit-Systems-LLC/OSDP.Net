@@ -35,7 +35,7 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
 {
     private readonly IOsdpConnection _connection;
     private readonly byte[] _clientUID;
-    // ReSharper disable once NotAccessedField.Local — written by KeySet handler, read on next session reset
+    // The key for the next session. osdp_KEYSET changes it without ending the current session.
     private byte[] _securityKey;
     private byte[] _expectedServerCryptogram;
 
@@ -196,7 +196,8 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
     /// <returns>A ChallengeResponse reply.</returns>
     private PayloadData HandleSessionChallenge(IncomingMessage command)
     {
-        OSDP3Context.Reset();
+        // A new session, so it uses any key set by osdp_KEYSET during the one it replaces
+        OSDP3Context.UpdateBaseKey(_securityKey);
 
         byte[] rndA = command.Payload;
         byte[] rndB = new byte[16];

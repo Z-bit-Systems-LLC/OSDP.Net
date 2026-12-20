@@ -725,10 +725,16 @@ namespace ACUConsole
                 _lastNak.TryRemove(address, out _);
                 if (device != null)
                 {
+                    // On a secure channel the control panel starts a new session with the new key itself. A
+                    // device keyed over a clear connection is moved onto the secure channel here.
+                    bool wasUsingSecureChannel = device.UseSecureChannel;
                     device.UseSecureChannel = true;
                     device.SecureChannelKey = key;
-                    _controlPanel.AddDevice(_connectionId, device.Address, device.UseCrc,
-                        device.UseSecureChannel, device.SecureChannelKey, device.SecureChannelVersion);
+                    if (!wasUsingSecureChannel)
+                    {
+                        _controlPanel.AddDevice(_connectionId, device.Address, device.UseCrc,
+                            device.UseSecureChannel, device.SecureChannelKey, device.SecureChannelVersion);
+                    }
                 }
             }
         }

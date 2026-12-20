@@ -690,7 +690,9 @@ namespace OSDP.Net
         /// <remarks>
         /// The key must be a base key for the secure channel version the device was added with: a 16-byte
         /// <see cref="KeyType.SecureChannelBaseKey"/> for OSDP 2, or a 32-byte
-        /// <see cref="KeyType.SecureChannelBaseKeyAes256"/> for OSDP 3.
+        /// <see cref="KeyType.SecureChannelBaseKeyAes256"/> for OSDP 3. Once the PD accepts the key on a
+        /// secure channel, the control panel ends the current session and starts a new one with the new key.
+        /// The PD keeps using its old key until then. Commands sent in the meantime wait for the new session.
         /// </remarks>
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>

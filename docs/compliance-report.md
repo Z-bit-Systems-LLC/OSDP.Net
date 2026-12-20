@@ -64,7 +64,7 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | osdp_BUZ (0x6A) | 7.12 | `PdRejectsUnimplementedBuzzerCommand` (NAK 0x03) | Pass (NAK) |
 | osdp_TEXT (0x6B) | 7.13 | `PdRejectsUnimplementedTextOutputCommand` (NAK 0x03) | Pass (NAK) |
 | osdp_COMSET (0x6E) | 7.10 | `ComSet_AddressChangeAccepted`, `ComSet_BaudRateChangeAccepted`, `ComSet_AddressChangeAndReconnect`, `ComSet_RejectsInvalidBaudRate` | Pass |
-| osdp_KEYSET (0x75) | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully`, `KeySet_OldKeyNoLongerWorksAfterUpdate`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` | Pass |
+| osdp_KEYSET (0x75) | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully`, `KeySet_OldKeyNoLongerWorksAfterUpdate`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` (OSDP 2 and OSDP 3) | Pass |
 
 ### Section 7.16 - osdp_NAK Error Codes
 
@@ -110,8 +110,8 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | 4-step handshake with SCBK-D | D.1.3 | `SecureChannel_EstablishedWithDefaultKey_InstallMode` | Pass |
 | Key type mismatch detection | D.1.3 | `SecureChannel_FailsWhenKeysMismatch`, `_FailsWhenKeysMismatchReverse` | Pass |
 | Commands over secure channel | D.1 | `SecureChannel_CommandsWorkAfterEstablishment` | Pass |
-| Key update via KEYSET | 7.15 | `KeySet_UpdatesKeyAndReconnectsSuccessfully` | Pass |
-| Old key rejected after update | 7.15 | `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |
+| Key update via KEYSET, ACU starts a new session with the new key (OSDP 2 and OSDP 3) | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully` | Pass |
+| Old key rejected after update (OSDP 2 and OSDP 3) | 6.16, D.2.1 | `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |
 | KEYSET key must suit the secure channel version (16-byte type 0x01 for OSDP 2, 32-byte type 0x02 for OSDP 3) | D.2.1 | `KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` | Pass |
 | Install mode → full security | D.1.3 | `SecurityModeTransition_InstallModeToFullSecurity` | Pass |
 | SC re-establishment | D.1 | `SecureChannel_ReEstablishedAfterDisconnect` | Pass |
