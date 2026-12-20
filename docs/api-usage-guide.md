@@ -227,6 +227,42 @@ The ACU must know how large a message the PD can receive, so advertise
 `CapabilityFunction.ReceiveBufferSize` in the PD's capabilities. Its compliance and "number of" bytes
 are the LSB and MSB of the byte count (OSDP v2.2.2 Annex B.11), so 1024 bytes is `(0x00, 0x04)`.
 
+### Several PDs on One Connection
+
+PDs on an RS-485 bus share one line. To run several `Device` instances on one serial port or TCP
+listener, wrap its listener in a `SharedConnectionListener` and give each device its own listener
+from `CreateDeviceListener()`:
+
+```csharp
+// MyReader derives from Device and passes its configuration to the base constructor
+DeviceConfiguration ReaderConfiguration(byte address) =>
+    new(new ClientIdentification([0x12, 0x34, 0x56], address)) { Address = address };
+
+using var line = new SharedConnectionListener(new SerialPortConnectionListener("COM3", 9600));
+
+var readerOne = new MyReader(ReaderConfiguration(1));
+var readerTwo = new MyReader(ReaderConfiguration(2));
+
+await readerOne.StartListening(line.CreateDeviceListener());
+await readerTwo.StartListening(line.CreateDeviceListener());
+```
+
+Each device reads its own copy of every byte on the line and ignores frames sent to other addresses,
+as a PD on a real bus does. Each keeps its own secure channel, so each device can have its own key.
+
+- Give every device its own address.
+- The serial port opens when the first device starts listening and closes after the last one
+  stops. One device can stop and start again without disturbing the others.
+- `SharedConnectionListener` owns the listener passed to it and disposes it.
+- While more than one device shares the line, none of them answers the broadcast address 0x7F,
+  which assumes a single PD (OSDP v2.2.2 subclause 5.4). `ControlPanel.DiscoverDevice` finds a
+  connection through that address, so it can't discover a line with several PDs. Add each device to
+  the ACU by its address instead.
+- The line runs at one baud rate. If a device accepts `osdp_COMSET`, its `HandleCommunicationSet`
+  override should reply with the baud rate the line already runs at. It should also keep the device's
+  current address when another device already has the requested one. A PD that can't comply replies
+  with the values it will use (OSDP v2.2.2 subclause 6.13).
+
 ## Connection Types
 
 ### Serial Connections

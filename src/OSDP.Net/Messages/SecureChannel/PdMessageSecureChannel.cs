@@ -161,7 +161,15 @@ namespace OSDP.Net.Messages.SecureChannel
         /// 0x80 set, never matches (OSDP v2.2.2 subclause 5.9, Table 1).
         /// </summary>
         private bool IsAddressedToThisPd(byte addressField) =>
-            addressField == Address || addressField == ControlPanel.ConfigurationAddress;
+            addressField == Address ||
+            (addressField == ControlPanel.ConfigurationAddress && !SharesLineWithOtherPds);
+
+        /// <summary>
+        /// While other PDs read the same line, none of them answers the broadcast address, which assumes a
+        /// single PD (OSDP v2.2.2 subclause 5.4). Their replies would collide.
+        /// </summary>
+        private bool SharesLineWithOtherPds =>
+            connection is SharedOsdpConnection { SharesLineWithOtherDevices: true };
 
         internal async Task SendReply(OutgoingReply reply, bool sendUnsecured = false)
         {
