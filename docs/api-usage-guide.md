@@ -306,16 +306,14 @@ var deviceConfig = new DeviceConfiguration(new ClientIdentification([0x12, 0x34,
 
 ```csharp
 // ACU can update device security key
-var newKey = new byte[16]; // Your new 16-byte key
-new Random().NextBytes(newKey);
-
-var keyConfig = new EncryptionKeyConfiguration
-{
-    KeyData = newKey
-};
+var newKey = RandomNumberGenerator.GetBytes(16);
+var keyConfig = new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKey, newKey);
 
 await controlPanel.EncryptionKeySet(connectionId, deviceAddress, keyConfig);
 ```
+
+`EncryptionKeySet` throws an `ArgumentException` for anything other than a 16-byte key of type
+`SecureChannelBaseKey`.
 
 ## Command and Reply Handling
 

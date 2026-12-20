@@ -221,6 +221,21 @@ public class IntegrationTestFixtureBase
         Assert.That(capabilities, Is.Not.Null);
     }
 
+    /// <summary>
+    /// Brings the device online on a secure channel, with the PD requiring security.
+    /// </summary>
+    protected async Task StartSecureSession(byte[] securityKey)
+    {
+        await InitTestTargets(cfg =>
+        {
+            cfg.SecurityKey = securityKey;
+            cfg.RequireSecurity = true;
+        });
+
+        AddDeviceToPanel(securityKey);
+        await WaitForDeviceOnlineStatus();
+    }
+
     protected async Task SetupCheckpointForExpectedTestEvent(TestEventType eventType, int timeout = 3000)
     {
         TaskCompletionSource<bool> tcs = new();

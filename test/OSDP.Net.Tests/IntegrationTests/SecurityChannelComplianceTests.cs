@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OSDP.Net.Model.CommandData;
+using OSDP.Net.Model.ReplyData;
 
 namespace OSDP.Net.Tests.IntegrationTests;
 
@@ -205,6 +206,39 @@ public class SecureChannelComplianceTests : IntegrationTestFixtureBase
         RemoveDeviceFromPanel();
         AddDeviceToPanel(IntegrationConsts.NonDefaultSCBK);
         await AssertPanelRemainsDisconnected();
+    }
+
+    // OSDP 2.2.2 Annex D.2.1 - a key of type 0x01 is the 16-byte SCBK
+
+    [TestCase(KeyType.SecureChannelBaseKey, 32)]
+    [TestCase(KeyType.SecureChannelBaseKey, 8)]
+    [TestCase((KeyType)0x02, 16)]
+    public async Task KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu(KeyType keyType, int keyLength)
+    {
+        await StartSecureSession(IntegrationConsts.NonDefaultSCBK);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => TargetPanel.EncryptionKeySet(ConnectionId, DeviceAddress,
+            new EncryptionKeyConfiguration(keyType, new byte[keyLength])));
+
+        // The session goes on with the current key
+        await AssertPanelToDeviceCommsAreHealthy();
+    }
+
+    [TestCase(KeyType.SecureChannelBaseKey, 32)]
+    [TestCase((KeyType)0x02, 16)]
+    public async Task KeySet_KeyThePdCannotUse_IsTurnedDownByPd(KeyType keyType, int keyLength)
+    {
+        await StartSecureSession(IntegrationConsts.NonDefaultSCBK);
+
+        // Sent as a custom command, which the ACU does not check
+        var exception = await Assert.ThrowsAsync<NackReplyException>(() => TargetPanel.SendCustomCommand(
+            ConnectionId, DeviceAddress, new EncryptionKeyConfiguration(keyType, new byte[keyLength])));
+        Assert.That(exception!.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
+
+        // The PD still takes its current key
+        RemoveDeviceFromPanel();
+        AddDeviceToPanel(IntegrationConsts.NonDefaultSCBK);
+        await WaitForDeviceOnlineStatus();
     }
 
     // OSDP 2.2.2 - Security Mode Transitions
