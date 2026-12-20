@@ -21,6 +21,11 @@ internal class ReplyTracker
     public Guid ConnectionId { get; }
 
     /// <summary>
+    /// The command that this is the reply to.
+    /// </summary>
+    internal OutgoingMessage IssuingCommand => _issuingCommand;
+
+    /// <summary>
     /// Indicates whether the reply received is valid based on the originating command's address
     /// and the correctness of the reply's data.
     /// </summary>

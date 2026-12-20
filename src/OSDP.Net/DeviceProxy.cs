@@ -14,13 +14,14 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     private const int RetryAmount = 2;
     private const int BusyRetryAmount = 20;
 
-    private readonly ConcurrentQueue<CommandData> _commands = new();
     private readonly bool _useSecureChannel;
-    
+
+    private ConcurrentQueue<CommandData> _commands = new();
     private int _counter = RetryAmount;
     private bool _counterIsBusyRetry;
     private DateTime _lastValidReply = DateTime.MinValue;
     private CommandData _retryCommand;
+    private CommandData _interruptedCommand;
 
     /// <summary>
     /// Represents a device with a specific address.
@@ -65,6 +66,11 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     public bool IsConnected => _lastValidReply + TimeSpan.FromSeconds(8) >= DateTime.UtcNow &&
                                (IsSendingMultiMessageNoSecureChannel || !MessageControl.HasSecurityControlBlock || IsSecurityEstablished);
     
+    /// <summary>
+    /// Whether the PD has given a valid reply past the start of the connection since this proxy was created.
+    /// </summary>
+    internal bool HasConnected => _lastValidReply != DateTime.MinValue;
+
     public IMessageSecureChannel MessageSecureChannel { get; }
 
     internal bool IsSendingMultipartMessage { get; set; }
@@ -78,7 +84,22 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     /// <summary>
     /// Has one or more commands waiting in the queue
     /// </summary>
-    internal bool HasQueuedCommand => _commands.Any();
+    internal bool HasQueuedCommand => _interruptedCommand != null || _commands.Any();
+
+    /// <summary>
+    /// Takes over the commands waiting to be sent from the proxy that this one replaces when the connection
+    /// is reset, so they are sent once the connection is re-established instead of being lost. The queue is
+    /// shared rather than copied, so a command queued on the replaced proxy while it is being replaced is
+    /// kept too. Call this before the proxy is put on the bus.
+    /// </summary>
+    /// <param name="replaced">The proxy that this one replaces.</param>
+    /// <param name="interruptedCommand">A command that the PD turned down without acting on it as it reset
+    /// the connection. It is sent once the connection is re-established, ahead of the queued commands.</param>
+    internal void TakeOverCommands(DeviceProxy replaced, CommandData interruptedCommand = null)
+    {
+        _commands = replaced._commands;
+        _interruptedCommand = interruptedCommand;
+    }
     
     /// <inheritdoc />
     public int CompareTo(DeviceProxy other)
@@ -121,6 +142,14 @@ internal class DeviceProxy : IComparable<DeviceProxy>
                 return new OutgoingMessage(Address, MessageControl,
                     new ServerCryptogramData(MessageSecureChannel.ServerCryptogram, IsDefaultKey));
             }
+        }
+
+        // Checked after the secure channel handshake, unlike a retry, so that it is sent in the new session
+        if (_interruptedCommand != null)
+        {
+            var interruptedCommand = _interruptedCommand;
+            _interruptedCommand = null;
+            return new OutgoingMessage(Address, MessageControl, interruptedCommand);
         }
 
         if (!_commands.TryDequeue(out var command) && isPolling)
