@@ -143,7 +143,8 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     /// </summary>
     /// <param name="command"></param>
     /// <param name="isBusyRetry"></param>
-    internal void RetryCommand(CommandData command, bool isBusyRetry = false)
+    /// <returns>True if the command will be resent, false once its retries are used up</returns>
+    internal bool RetryCommand(CommandData command, bool isBusyRetry = false)
     {
         if (_counterIsBusyRetry != isBusyRetry)
         {
@@ -154,12 +155,12 @@ internal class DeviceProxy : IComparable<DeviceProxy>
         if (_counter-- > 0)
         {
             _retryCommand = command;
+            return true;
         }
-        else
-        {
-            _retryCommand = null;
-            _counter = isBusyRetry ? BusyRetryAmount : RetryAmount;
-        }
+
+        _retryCommand = null;
+        _counter = isBusyRetry ? BusyRetryAmount : RetryAmount;
+        return false;
     }
 
     internal void ValidReplyHasBeenReceived(byte sequence)

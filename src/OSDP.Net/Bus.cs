@@ -360,6 +360,11 @@ namespace OSDP.Net
                             _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the device is busy.");
                             device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: true);
                         }
+                        else if (IsCheckCharacterErrorNak(reply) &&
+                                 device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: false))
+                        {
+                            _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the device received it with a bad checksum or CRC.");
+                        }
                         else
                         {
                             ProcessReply(reply, device);
@@ -451,6 +456,22 @@ namespace OSDP.Net
                 new ConnectionStatusEventArgs(device.Address, isConnected, device.IsSecurityEstablished));
 
             return true;
+        }
+
+        /// <summary>
+        /// An osdp_NAK 0x01 means the PD received the command with bad check characters and did not act on
+        /// it, so the command is resent with the same SQN instead of the NAK ending it (OSDP v2.2.2 subclause
+        /// 5.8). A NAK on SQN zero ends the connection (Annex D.6), so it is left to <see cref="ProcessReply"/>.
+        /// </summary>
+        private static bool IsCheckCharacterErrorNak(ReplyTracker reply)
+        {
+            var message = reply.ReplyMessage;
+            return reply.IsValidReply &&
+                   message.Type == (byte)ReplyType.Nak &&
+                   message.Sequence != 0 &&
+                   (!message.IsSecureMessage || message.IsValidMac) &&
+                   message.Payload.Length > 0 &&
+                   message.Payload[0] == (byte)ErrorCode.BadChecksumOrCrc;
         }
 
         private void ProcessReply(ReplyTracker reply, DeviceProxy device)
