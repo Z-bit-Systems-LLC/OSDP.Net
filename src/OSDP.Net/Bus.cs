@@ -341,8 +341,10 @@ namespace OSDP.Net
                     {
                         switch (IsPolling)
                         {
-                            // Make sure the security is reset properly if reader goes offline
-                            case true when device.IsSecurityEstablished && !IsOnline(commandMessage.Address):
+                            // Make sure the security is reset properly if reader goes offline. The device is
+                            // checked directly rather than looked up by address, as it may have been taken off
+                            // the bus while this waited for its reply.
+                            case true when device.IsSecurityEstablished && !device.IsConnected:
                                 ResetDevice(device);
                                 break;
                             default:
