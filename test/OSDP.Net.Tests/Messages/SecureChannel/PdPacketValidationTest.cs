@@ -104,7 +104,7 @@ internal class PdPacketValidationTest
     public async Task ReplyFromAPdAtThisAddress_IsIgnored()
     {
         await using var pd = new PdUnderTest();
-        var reply = new OutgoingMessage((byte)(TestAddress | 0x80), new Control(1, true, hasSecurityControlBlock: false),
+        var reply = new OutgoingMessage(TestAddress | 0x80, new Control(1, true, hasSecurityControlBlock: false),
             new Ack()).BuildMessage(null);
         var forThisPd = BuildPollCommand(sequence: 2, useCrc: true);
 

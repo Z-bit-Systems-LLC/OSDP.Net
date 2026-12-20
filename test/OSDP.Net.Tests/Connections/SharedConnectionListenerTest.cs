@@ -190,15 +190,18 @@ public class SharedConnectionListenerTest
     public async Task ListenerFailingToStart_IsStartedAgainByTheNextDevice()
     {
         var (acuConnection, deviceConnection) = LoopbackOsdpConnection.CreatePair();
-        using var listener = new FailsToStartOnceListener(new SingleConnectionListener(deviceConnection));
-        using var line = new SharedConnectionListener(listener, _loggerFactory);
+        // The shared listener owns the listener it wraps, and disposes it
+        using var line = new SharedConnectionListener(
+            new FailsToStartOnceListener(new SingleConnectionListener(deviceConnection)), _loggerFactory);
         var device = new NumberedDevice(
             new DeviceConfiguration(new ClientIdentification([0x01, 0x02, 0x03], 0)) { RequireSecurity = false },
             0, _loggerFactory);
         _devices.Add(device);
+        var firstListener = line.CreateDeviceListener();
+        var secondListener = line.CreateDeviceListener();
 
-        Assert.ThrowsAsync<InvalidOperationException>(() => device.StartListening(line.CreateDeviceListener()));
-        await device.StartListening(line.CreateDeviceListener());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => device.StartListening(firstListener));
+        await device.StartListening(secondListener);
 
         await acuConnection.Open();
         await acuConnection.WriteAsync(BuildPoll(0));
