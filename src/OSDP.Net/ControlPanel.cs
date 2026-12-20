@@ -686,7 +686,10 @@ namespace OSDP.Net
         ///  Send a command that sets the encryption key configuration on a PD.
         /// </summary>
         /// <remarks>
-        /// The key must be a 16-byte <see cref="KeyType.SecureChannelBaseKey"/> (OSDP v2.2.2 Annex D.2.1).
+        /// The key must be a 16-byte <see cref="KeyType.SecureChannelBaseKey"/> (OSDP v2.2.2 Annex D.2.1). Once the
+        /// PD accepts the key on a secure channel, the control panel ends the current session and starts a new one
+        /// with the new key. The PD keeps using its old key until then. Commands sent in the meantime wait for the
+        /// new session.
         /// </remarks>
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>
