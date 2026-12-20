@@ -61,7 +61,7 @@ device and NAKs the pairing command; pure pre-shared-key OSDP 3 (and OSDP 2) dep
 
 ### Deterministic cleartext-to-OSDP-3 handoff (single connection)
 
-Steps 2-4 above happen over the **same** connection, and the transition is deterministic — no
+Steps 2-4 above happen over the **same** connection, and the transition is deterministic. There is no
 timing delays and no reconnect on the PD:
 
 - When the PD processes message 3 it derives the SCBK, sends the single-fragment **Result reply in
@@ -78,7 +78,7 @@ added device is not yet "connected", so the bus normally throttles it with a one
 back-off between each secure channel handshake step, stretching establishment across a couple of
 seconds and making the transition look like a reconnect. Because pairing just proved the PD is
 present, the window lets the `CHLNG`/`CCRYPT`/`SCRYPT` handshake run at the 200 ms poll cadence
-instead. The window is bounded, so the normal back-off resumes automatically, and it is opt-in — a
+instead. The window is bounded, so the normal back-off resumes automatically, and it is opt-in. A
 device added the usual way (pre-shared-key OSDP 3) behaves exactly as before.
 
 The `Pairing_ThenOSDP3OnSameConnection_EstablishesInPlaceWithoutReconnect` and
@@ -124,7 +124,7 @@ signature = ML-DSA-44.Sign(issuerPrivateKey, "OSDP-C509-v1" || TBS_encoded)   ; 
 - **Self-signed** certificates set `issuer = "self"` and are signed by the subject key; a peer
   trusts them by pinning their thumbprint.
 - **Demonstration CA**: `CertificateAuthority.Demo()` is derived from the fixed 32-byte seed
-  `40 41 … 5F` (identical to the well-known OSDP 3 demo key — never use in production). It lets a demo
+  `40 41 … 5F` (identical to the well-known OSDP 3 demo key which is never use in production). It lets a demo
   ACU and PD trust each other with no configuration.
 
 ## 5. Handshake Protocol
