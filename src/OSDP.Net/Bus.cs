@@ -107,10 +107,12 @@ namespace OSDP.Net
         /// </summary>
         /// <param name="address">Address of the device to send the command</param>
         /// <param name="command">The data for the command</param>
-        public void SendCommand(byte address, CommandData command)
+        /// <param name="withdrawn">Cancelled when the caller waiting for the reply gives up on it. The command
+        /// is then not sent if it has not been yet, nor resent.</param>
+        public void SendCommand(byte address, CommandData command, CancellationToken withdrawn = default)
         {
-            var foundDevice = _configuredDevices.First(device => device.Address == address);            
-            foundDevice.SendCommand(command);
+            var foundDevice = _configuredDevices.First(device => device.Address == address);
+            foundDevice.SendCommand(command, withdrawn);
             SignalCommandAvailable();
         }
 
@@ -141,19 +143,25 @@ namespace OSDP.Net
         /// <param name="secureChannelKey">Set the secure channel key, default is used if not specified</param>
         public void AddDevice(byte address, bool useCrc, bool useSecureChannel, byte[] secureChannelKey = null)
         {
+            PutOnBus(_deviceProxyFactory.Create(address, useCrc, useSecureChannel, secureChannelKey));
+        }
+
+        /// <summary>
+        /// Puts a device on the bus, in place of any device already there with the same address.
+        /// </summary>
+        private void PutOnBus(DeviceProxy addedDevice)
+        {
             var configuredDevices = _configuredDevices.ToImmutableSortedSet();
-            
-            var foundDevice = configuredDevices.FirstOrDefault(device => device.Address == address);
+
+            var foundDevice = configuredDevices.FirstOrDefault(device => device.Address == addedDevice.Address);
 
             if (foundDevice != null)
             {
                 configuredDevices = configuredDevices.Remove(foundDevice);
             }
 
-            var addedDevice = _deviceProxyFactory.Create(address, useCrc, useSecureChannel, secureChannelKey);
-
             configuredDevices = configuredDevices.Add(addedDevice);
-            
+
             _configuredDevices = configuredDevices;
         }
 
@@ -278,7 +286,8 @@ namespace OSDP.Net
                         device.MessageControl.ResetSequence();
                     }
 
-                    // Requested delay for multi-messages and resets
+                    // Delay requested by the PD during a file transfer, or set below to send a device that is
+                    // not connected at most one command a second
                     if (device.RequestDelay > DateTime.UtcNow)
                     {
                         continue;
@@ -294,8 +303,10 @@ namespace OSDP.Net
                     
                     try
                     {
-                        // Reset the device if it loses connection
-                        if (IsPolling && UpdateConnectionStatus(device) && !device.IsConnected)
+                        // Reset the device if it loses connection. One that has not connected since it was last
+                        // reset is already starting over, and resetting it again would lose the commands it kept.
+                        if (IsPolling && UpdateConnectionStatus(device) && !device.IsConnected &&
+                            device.HasConnected)
                         {
                             ResetDevice(device);
                         }
@@ -322,7 +333,7 @@ namespace OSDP.Net
                             _logger?.LogWarning(
                                 "A plain text message was received when the secure channel had been established");
                             device.ResetSecureChannelSession();
-                            ResetDevice(device);
+                            ResetDevice(device, keepQueuedCommands: true);
                             continue;
                         }
                     }
@@ -359,6 +370,11 @@ namespace OSDP.Net
                         {
                             _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the device is busy.");
                             device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: true);
+                        }
+                        else if (IsCheckCharacterErrorNak(reply) &&
+                                 device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: false))
+                        {
+                            _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the device received it with a bad checksum or CRC.");
                         }
                         else
                         {
@@ -453,12 +469,28 @@ namespace OSDP.Net
             return true;
         }
 
+        /// <summary>
+        /// An osdp_NAK 0x01 means the PD received the command with bad check characters and did not act on
+        /// it, so the command is resent with the same SQN instead of the NAK ending it (OSDP v2.2.2 subclause
+        /// 5.8). A NAK on SQN zero ends the connection (Annex D.6), so it is left to <see cref="ProcessReply"/>.
+        /// </summary>
+        private static bool IsCheckCharacterErrorNak(ReplyTracker reply)
+        {
+            var message = reply.ReplyMessage;
+            return reply.IsValidReply &&
+                   message.Type == (byte)ReplyType.Nak &&
+                   message.Sequence != 0 &&
+                   (!message.IsSecureMessage || message.IsValidMac) &&
+                   message.Payload.Length > 0 &&
+                   message.Payload[0] == (byte)ErrorCode.BadChecksumOrCrc;
+        }
+
         private void ProcessReply(ReplyTracker reply, DeviceProxy device)
         {
             // Request from PD to reset connection
             if (device.IsConnected && reply.ReplyMessage.ControlBlock.Sequence == 0)
             {
-                ResetDevice(device);
+                ResetDevice(device, keepQueuedCommands: true, CommandTurnedDownByReset(reply));
                 return;
             }
             
@@ -471,7 +503,7 @@ namespace OSDP.Net
             {
                 if (!reply.ReplyMessage.IsValidMac)
                 {
-                    ResetDevice(device);
+                    ResetDevice(device, keepQueuedCommands: true);
                     return;
                 }
             }
@@ -493,7 +525,7 @@ namespace OSDP.Net
                         or ErrorCode.UnableToProcessCommand) ||
                     errorCode == ErrorCode.UnexpectedSequenceNumber)
                 {
-                    ResetDevice(device);
+                    ResetDevice(device, keepQueuedCommands: true);
                 }
 
                 if (reply.IsReplyToSecureChannelHandshake &&
@@ -591,10 +623,46 @@ namespace OSDP.Net
             foundDevice.RequestDelay = requestDelay;
         }
 
-        private void ResetDevice(DeviceProxy device)
+        /// <summary>
+        /// Starts the connection to a device over, with a new sequence and secure channel session.
+        /// </summary>
+        /// <param name="device">The device to reset.</param>
+        /// <param name="keepQueuedCommands">True when the PD is still answering, so the commands waiting for it
+        /// are sent once the connection is re-established. Leave false when it is unreachable: the commands
+        /// would only be sent once it came back, long after their callers had given up on them.</param>
+        /// <param name="interruptedCommand">A command that the PD turned down without acting on it as it
+        /// reset the connection, to send once the connection is re-established.</param>
+        private void ResetDevice(DeviceProxy device, bool keepQueuedCommands = false,
+            CommandData interruptedCommand = null)
         {
-            device.RequestDelay = DateTime.UtcNow + TimeSpan.FromSeconds(1);
-            AddDevice(device.Address, device.MessageControl.UseCrc, device.UseSecureChannel, device.SecureChannelKey);
+            var restartedDevice = _deviceProxyFactory.Create(device.Address, device.MessageControl.UseCrc,
+                device.UseSecureChannel, device.SecureChannelKey);
+            if (keepQueuedCommands)
+            {
+                restartedDevice.TakeOverCommands(device, interruptedCommand);
+            }
+
+            PutOnBus(restartedDevice);
+        }
+
+        /// <summary>
+        /// The command that the PD turned down without acting on it when it answered with a reset: an
+        /// osdp_NAK 0x01 on SQN zero means the command arrived with bad check characters (OSDP v2.2.2 Annex
+        /// D.6). A poll or secure channel handshake command is not returned, because the restarted connection
+        /// sends its own.
+        /// </summary>
+        internal static CommandData CommandTurnedDownByReset(ReplyTracker reply)
+        {
+            var message = reply.ReplyMessage;
+            var command = reply.IssuingCommand;
+
+            bool isBadCheckCharacterNak = message.Type == (byte)ReplyType.Nak &&
+                                          message.Payload.Length > 0 &&
+                                          message.Payload[0] == (byte)ErrorCode.BadChecksumOrCrc;
+            bool isSentByRestartedConnection = command.Code is (byte)CommandType.Poll
+                or (byte)CommandType.SessionChallenge or (byte)CommandType.ServerCryptogram;
+
+            return isBadCheckCharacterNak && !isSentByRestartedConnection ? command.PayloadData as CommandData : null;
         }
 
         private async Task<ReplyTracker> SendCommandAndReceiveReply(OutgoingMessage command, DeviceProxy device, CancellationToken cancellationToken)
