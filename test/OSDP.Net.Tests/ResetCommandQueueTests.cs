@@ -90,7 +90,7 @@ public class ResetCommandQueueTests
         var second = panel.ReaderBuzzerControl(connectionId, Address, Beep);
 
         var exception = await Assert.ThrowsAsync<NackReplyException>(async () => await first);
-        Assert.That(exception.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnexpectedSequenceNumber));
+        Assert.That(exception?.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnexpectedSequenceNumber));
         Assert.That(await second, Is.True, "The queued command is sent after the reset");
         Assert.That(CommandsUnderTest(pd), Is.EqualTo([CommandType.OutputControl, CommandType.BuzzerControl]),
             "A NAKed command reaches its caller, not the PD again");

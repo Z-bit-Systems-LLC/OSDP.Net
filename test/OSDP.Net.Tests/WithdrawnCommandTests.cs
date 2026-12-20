@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using OSDP.Net.Messages;
-using OSDP.Net.Model;
 using OSDP.Net.Model.CommandData;
 using OSDP.Net.Model.ReplyData;
 using OSDP.Net.Tests.Utilities;
@@ -99,7 +98,7 @@ public class WithdrawnCommandTests
     [CancelAfter(20000)]
     public async Task CommandsGivenUpWhilePdIsSilent_AreNotSentWhenItAnswersAgain()
     {
-        using var pdIsSilent = new ManualResetEventSlim(false);
+        var pdIsSilent = new ManualResetEventSlim(false);
         bool hasTurnedDownIdReport = false;
         var pd = new ScriptedPdConnection(command =>
         {

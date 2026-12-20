@@ -51,7 +51,7 @@ public class ReplyMatchingTests
         Assert.That((await first).Ack, Is.True);
         var exception = await Assert.ThrowsAsync<NackReplyException>(async () => await second,
             "The second command must get the NAK sent in reply to it, not the ACK to the first");
-        Assert.That(exception.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
+        Assert.That(exception?.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
 
         await panel.Shutdown();
     }
@@ -71,7 +71,7 @@ public class ReplyMatchingTests
         Assert.That((await first).Ack, Is.True);
         var exception = await Assert.ThrowsAsync<NackReplyException>(async () => await second,
             "The second call must wait for the reply to its own send of the command");
-        Assert.That(exception.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
+        Assert.That(exception?.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
 
         await panel.Shutdown();
     }

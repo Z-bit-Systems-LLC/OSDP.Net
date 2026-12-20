@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -74,7 +73,7 @@ public class CheckCharacterErrorRetryTests
         var exception = await Assert.ThrowsAsync<NackReplyException>(
             async () => await panel.OutputControl(connectionId, Address, TurnOffOutput));
 
-        Assert.That(exception.Reply.ErrorCode, Is.EqualTo(ErrorCode.BadChecksumOrCrc));
+        Assert.That(exception?.Reply.ErrorCode, Is.EqualTo(ErrorCode.BadChecksumOrCrc));
         Assert.That(OutputControlSequences(pd), Has.Length.EqualTo(3), "The command is sent once and resent twice");
 
         await panel.Shutdown();
