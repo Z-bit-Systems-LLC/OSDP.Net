@@ -18,6 +18,7 @@ This checklist ensures the correct classes and methods remain publicly accessibl
 - [ ] `SerialPortOsdpConnection` - Serial port connection
 - [ ] `TcpConnectionListener` - TCP connection listener
 - [ ] `SerialPortConnectionListener` - Serial connection listener
+- [ ] `SharedConnectionListener` - Several PDs on one connection listener
 
 ### Exception Types  
 - [ ] `OSDPNetException` - Base exception

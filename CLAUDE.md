@@ -97,6 +97,7 @@ foreach ($issue in $issues) {
   - Use `TcpConnectionListener` + `TcpOsdpConnection` for PDs accepting ACU connections
   - Use `TcpServerOsdpConnection` for ACUs accepting device connections
   - Use `SerialPortConnectionListener` for serial-based PD implementations
+  - Wrap a listener in `SharedConnectionListener` to run several PDs on one connection; each `Device` listens with its own `CreateDeviceListener()`
 
 ## API Notes
 - Use `ILoggerFactory` for logging (the `ILogger<ControlPanel>` constructor is deprecated)
