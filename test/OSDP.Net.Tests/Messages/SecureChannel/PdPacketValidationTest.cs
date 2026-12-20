@@ -18,12 +18,13 @@ internal class PdPacketValidationTest
 
     private static readonly byte[] ClientUid = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
 
-    private static byte[] BuildPollCommand(byte sequence) =>
-        new OutgoingMessage(TestAddress, new Control(sequence, useCrc: true, hasSecurityControlBlock: false),
+    private static byte[] BuildPollCommand(byte sequence, bool useCrc) =>
+        new OutgoingMessage(TestAddress, new Control(sequence, useCrc, hasSecurityControlBlock: false),
             new NoPayloadCommandData(CommandType.Poll)).BuildMessage(null);
 
-    [Test]
-    public async Task BadCrcCommand_ReturnsNakBadChecksumOrCrc()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task BadCheckCharacterCommand_ReturnsNakBadChecksumOrCrc(bool useCrc)
     {
         var (acuConnection, deviceConnection) = LoopbackOsdpConnection.CreatePair();
         using (acuConnection)
@@ -38,7 +39,7 @@ internal class PdPacketValidationTest
                 SecurityMode = SecurityMode.Unsecured
             };
 
-            var command = BuildPollCommand(sequence: 1);
+            var command = BuildPollCommand(sequence: 1, useCrc: useCrc);
             command[^1] ^= 0x01;
 
             // After replying to the invalid frame, the channel waits for the next command.
@@ -63,6 +64,8 @@ internal class PdPacketValidationTest
 
                 Assert.That(reply.Type, Is.EqualTo((byte)ReplyType.Nak));
                 Assert.That(reply.Payload, Is.EqualTo([(byte)ErrorCode.BadChecksumOrCrc]));
+                Assert.That(reply.IsDataCorrect, Is.True);
+                Assert.That(reply.IsUsingCrc, Is.EqualTo(useCrc));
             }
             finally
             {
