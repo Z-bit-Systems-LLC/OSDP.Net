@@ -23,7 +23,8 @@ public class MessageSpy
 {
     private const byte MarkByte = 0xFF;
 
-    private readonly byte[]? _securityKey;
+    // The key for the next OSDP 3 session, which osdp_KEYSET can change
+    private byte[]? _securityKey;
 
     // OSDP 2 state
     private readonly SecurityContext _context;
@@ -109,9 +110,19 @@ public class MessageSpy
         // secure channel, and that handshake must derive its session keys (S-ENC/S-MAC) from this
         // new key rather than the one originally supplied to the parser. Without this, every
         // encrypted payload after the re-key decodes to garbage (e.g. "missing a padding byte").
-        if (command.IsPayloadDecrypted)
+        // A key that the session's secure channel version cannot use is ignored, as the PD turns it down.
+        if (!command.IsPayloadDecrypted)
         {
-            var keyConfiguration = EncryptionKeyConfiguration.ParseData(command.Payload);
+            return command;
+        }
+
+        var keyConfiguration = EncryptionKeyConfiguration.ParseData(command.Payload);
+        if (_isOSDP3 && keyConfiguration.IsBaseKeyFor(SecureChannelVersion.OSDP3))
+        {
+            _securityKey = (byte[])keyConfiguration.KeyData.Clone();
+        }
+        else if (!_isOSDP3 && keyConfiguration.IsBaseKeyFor(SecureChannelVersion.OSDP2))
+        {
             _context.UpdateSecurityKey(keyConfiguration.KeyData);
         }
 

@@ -10,6 +10,7 @@ using System.Collections.Concurrent;
 using OSDP.Net.Messages;
 using OSDP.Net.Messages.SecureChannel;
 using OSDP.Net.Tests.Utilities;
+using OSDP.Net.Tracing;
 
 namespace OSDP.Net.Tests.IntegrationTests;
 
@@ -47,6 +48,7 @@ public class IntegrationTestFixtureBase
     private LoopbackOsdpConnection _acuConnection;
     private LoopbackOsdpConnection _deviceConnection;
     private SingleConnectionListener _connectionListener;
+    private Action<TraceEntry> _tracer;
 
     protected ControlPanel TargetPanel { get; private set; }
     protected TestDevice TargetDevice { get; private set; }
@@ -94,6 +96,7 @@ public class IntegrationTestFixtureBase
     {
         var panelConfiguration = new PanelConfiguration();
         configurePanel?.Invoke(panelConfiguration);
+        _tracer = panelConfiguration.Tracer;
 
         _deviceOnlineCompletionSource = new TaskCompletionSource<bool>();
 
@@ -161,7 +164,9 @@ public class IntegrationTestFixtureBase
             }
         }
 
-        ConnectionId = TargetPanel.StartConnection(_acuConnection);
+        ConnectionId = _tracer == null
+            ? TargetPanel.StartConnection(_acuConnection)
+            : TargetPanel.StartConnection(_acuConnection, Bus.DefaultPollInterval, _tracer);
     }
 
     protected async Task InitTestTargetDevice(
@@ -238,14 +243,15 @@ public class IntegrationTestFixtureBase
     /// <summary>
     /// Brings the device online on a secure channel of the given version, with the PD requiring security.
     /// </summary>
-    protected async Task StartSecureSession(SecureChannelVersion secureChannelVersion, byte[] securityKey)
+    protected async Task StartSecureSession(SecureChannelVersion secureChannelVersion, byte[] securityKey,
+        Action<PanelConfiguration> configurePanel = null)
     {
         await InitTestTargets(cfg =>
         {
             cfg.SecurityKey = securityKey;
             cfg.SecureChannelVersion = secureChannelVersion;
             cfg.RequireSecurity = true;
-        });
+        }, configurePanel);
 
         AddDeviceToPanel(securityKey, secureChannelVersion: secureChannelVersion);
         await WaitForDeviceOnlineStatus();
@@ -345,6 +351,11 @@ public class TestConfiguration
 public class PanelConfiguration
 {
     internal Action<OutgoingMessage, IMessageSecureChannel> OnGetNextCommand { get; set; }
+
+    /// <summary>
+    /// Receives the data the panel sends and receives, when set.
+    /// </summary>
+    internal Action<TraceEntry> Tracer { get; set; }
 
     public bool TestDeviceProxyNeeded { get => OnGetNextCommand != null; }
 }
