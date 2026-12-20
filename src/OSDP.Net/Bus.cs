@@ -250,9 +250,11 @@ namespace OSDP.Net
 
                 if (IsPolling)
                 {
-                    // Allow for immediate processing of commands in queue or incoming multipart messages
+                    // Allow for immediate processing of commands in queue or incoming multipart messages. A
+                    // command for a device that is held back waits, rather than starting rounds that skip it.
                     while (_pollInterval - (DateTime.UtcNow - lastMessageSentTime) > TimeSpan.Zero &&
-                           !_configuredDevices.Any(device1 => device1.HasQueuedCommand) && 
+                           !_configuredDevices.Any(device1 =>
+                               device1.HasQueuedCommand && !IsHeldBack(device1, DateTime.UtcNow)) &&
                            !_configuredDevices.Any(device2 => device2.IsReceivingMultipartMessage) &&
                            !cancellationToken.IsCancellationRequested)
                     {
@@ -288,8 +290,16 @@ namespace OSDP.Net
 
                     // Delay requested by the PD during a file transfer, or set below to send a device that is
                     // not connected at most one command a second
-                    if (device.RequestDelay > DateTime.UtcNow)
+                    var now = DateTime.UtcNow;
+                    if (device.RequestDelay > now)
                     {
+                        continue;
+                    }
+
+                    if (IsPolling && device.NoReplyBackoff.IsHoldingBack(now))
+                    {
+                        // It still goes offline on time, rather than when its next command is due
+                        ResetIfGoneOffline(device);
                         continue;
                     }
                     
@@ -301,28 +311,17 @@ namespace OSDP.Net
                     
                     ReplyTracker reply;
                     
-                    try
+                    // A device that is not connected is sent at most one command a second
+                    if (IsPolling && !ResetIfGoneOffline(device) && !device.IsConnected)
                     {
-                        // Reset the device if it loses connection. One that has not connected since it was last
-                        // reset is already starting over, and resetting it again would lose the commands it kept.
-                        if (IsPolling && UpdateConnectionStatus(device) && !device.IsConnected &&
-                            device.HasConnected)
-                        {
-                            ResetDevice(device);
-                        }
-                        else if(IsPolling && !device.IsConnected)
-                        {
-                            device.RequestDelay = DateTime.UtcNow + TimeSpan.FromSeconds(1);
-                        }
-                    }
-                    catch (Exception exception)
-                    {
-                        _logger?.LogError(exception, $"[{Connection}] Error while notifying connection status for address {commandMessage.Address}");
+                        device.RequestDelay = DateTime.UtcNow + TimeSpan.FromSeconds(1);
                     }
 
+                    var sentAt = DateTime.UtcNow;
                     try
                     {
                         reply = await SendCommandAndReceiveReply(commandMessage, device, cancellationToken).ConfigureAwait(false);
+                        device.NoReplyBackoff.ReplyReceived(DateTime.UtcNow);
 
                         // Prevent plain text message replies when secure channel has been established
                         // The busy and Nak reply types are a special case which is allowed to be sent as insecure message on a secure channel
@@ -339,6 +338,8 @@ namespace OSDP.Net
                     }
                     catch (TimeoutException exception)
                     {
+                        device.NoReplyBackoff.NoReplyReceived(sentAt);
+
                         switch (IsPolling)
                         {
                             // Make sure the security is reset properly if reader goes offline. The device is
@@ -425,6 +426,36 @@ namespace OSDP.Net
             catch (OperationCanceledException)
             {
                 // The polling loop checks the token and exits normally, so the connection is still closed
+            }
+        }
+
+        /// <summary>
+        /// Whether to send a device nothing for now: the PD asked for a delay during a file transfer, the
+        /// device is not connected and is sent at most one command a second, or it has stopped answering and
+        /// its next command is not due (<see cref="NoReplyBackoff"/>).
+        /// </summary>
+        private bool IsHeldBack(DeviceProxy device, DateTime now) =>
+            device.RequestDelay > now || (IsPolling && device.NoReplyBackoff.IsHoldingBack(now));
+
+        /// <summary>
+        /// Raises any change in the connection status of a device, and resets the device once it loses the
+        /// connection. One that has not connected since it was last reset is already starting over, and
+        /// resetting it again would lose the commands it kept.
+        /// </summary>
+        /// <returns>True if the device lost the connection and was reset.</returns>
+        private bool ResetIfGoneOffline(DeviceProxy device)
+        {
+            try
+            {
+                if (!UpdateConnectionStatus(device) || device.IsConnected || !device.HasConnected) return false;
+
+                ResetDevice(device);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                _logger?.LogError(exception, $"[{Connection}] Error while notifying connection status for address {device.Address}");
+                return false;
             }
         }
 
@@ -653,6 +684,8 @@ namespace OSDP.Net
             {
                 restartedDevice.TakeOverCommands(device, interruptedCommand);
             }
+
+            restartedDevice.TakeOverNoReplyBackoff(device);
 
             PutOnBus(restartedDevice);
         }
