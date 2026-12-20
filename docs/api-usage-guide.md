@@ -253,6 +253,8 @@ as a PD on a real bus does. Each keeps its own secure channel, so each device ca
 - Give every device its own address.
 - The serial port opens when the first device starts listening and closes after the last one
   stops. One device can stop and start again without disturbing the others.
+- A device whose read loop ends on an error, such as a frame that stops partway, rejoins the line a
+  second later, as a serial listener reopens its port.
 - `SharedConnectionListener` owns the listener passed to it and disposes it.
 - While more than one device shares the line, none of them answers the broadcast address 0x7F,
   which assumes a single PD (OSDP v2.2.2 subclause 5.4). `ControlPanel.DiscoverDevice` finds a
@@ -273,6 +275,10 @@ var serialConnection = new SerialPortOsdpConnection("COM1", 9600);
 
 // Serial listener (PD accepting connections from ACU)
 var serialListener = new SerialPortConnectionListener("COM1", 9600);
+
+// Shared listener (several PDs on one serial port, see "Several PDs on One Connection")
+var sharedListener = new SharedConnectionListener(new SerialPortConnectionListener("COM1", 9600));
+await myDevice.StartListening(sharedListener.CreateDeviceListener());
 ```
 
 ### TCP Connections
