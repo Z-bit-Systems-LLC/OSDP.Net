@@ -86,62 +86,82 @@ namespace OSDP.Net.Messages.SecureChannel
         /// </summary>
         private TimeSpan ReplyIdleLineDelay => LineTiming.IdleLine(connection.BaudRate);
 
+        /// <summary>
+        /// Reads frames until one arrives that this PD's device has to handle, answering the secure channel
+        /// handshake itself on the way.
+        /// </summary>
+        /// <remarks>
+        /// Frames that are skipped loop round rather than nest a call: a PD sharing a line reads every frame
+        /// for the other PDs on it, and frames already received are read without waiting.
+        /// </remarks>
         public async Task<IncomingMessage> ReadNextCommand(CancellationToken cancellationToken = default)
         {
-            var commandBuffer = new Collection<byte>();
-
-            if (!await Bus.WaitForStartOfMessage(connection, commandBuffer, TimeSpan.FromSeconds(8), cancellationToken)
-                    .ConfigureAwait(false))
+            while (true)
             {
-                return null;
+                var commandBuffer = new Collection<byte>();
+
+                if (!await Bus.WaitForStartOfMessage(connection, commandBuffer, TimeSpan.FromSeconds(8),
+                        cancellationToken).ConfigureAwait(false))
+                {
+                    return null;
+                }
+
+                if (!await Bus.WaitForMessageLength(connection, commandBuffer, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new TimeoutException("Timeout waiting for command message length");
+                }
+
+                ushort messageLength = Bus.ExtractMessageLength(commandBuffer);
+
+                // A length too short to hold a header and check character can only come from line noise, so
+                // resynchronize on the next SOM (OSDP v2.2.2 subclause 5.8)
+                if (messageLength < IncomingMessage.MinimumMessageLength)
+                {
+                    Logger?.LogDebug("Discarded a frame with a length of {Length}", messageLength);
+                    continue;
+                }
+
+                if (!await Bus.WaitForRestOfMessage(connection, commandBuffer, messageLength,
+                        cancellationToken).ConfigureAwait(false))
+                {
+                    throw new TimeoutException("Timeout waiting for command of reply message");
+                }
+
+                // Stamped before any parsing so the idle line delay is measured from the wire, not from
+                // however long this PD's handlers take.
+                _commandReceivedTimestamp = Stopwatch.GetTimestamp();
+
+                var rawCommand = commandBuffer.ToArray();
+
+                // Frames for other PDs are ignored, including frames with a bad check byte
+                if (!IsAddressedToThisPd(rawCommand[1]))
+                {
+                    continue;
+                }
+
+                bool isDataCorrect = IncomingMessage.IsCheckCharacterCorrect(rawCommand);
+                var command = new IncomingMessage(rawCommand.AsSpan(), this, isDataCorrect);
+
+                if (command.Type != (byte)CommandType.Poll)
+                {
+                    Logger?.LogInformation("Received Command: {CommandType}", Enum.GetName(typeof(CommandType), command.Type));
+                    Logger?.LogDebug("Incoming: {Data}", BitConverter.ToString(rawCommand));
+                }
+
+                if (!await HandleCommand(command).ConfigureAwait(false))
+                {
+                    return command;
+                }
             }
-
-            if (!await Bus.WaitForMessageLength(connection, commandBuffer, cancellationToken).ConfigureAwait(false))
-            {
-                throw new TimeoutException("Timeout waiting for command message length");
-            }
-
-            ushort messageLength = Bus.ExtractMessageLength(commandBuffer);
-
-            // A length too short to hold a header and check character can only come from line noise, so
-            // resynchronize on the next SOM (OSDP v2.2.2 subclause 5.8)
-            if (messageLength < IncomingMessage.MinimumMessageLength)
-            {
-                Logger?.LogDebug("Discarded a frame with a length of {Length}", messageLength);
-                return await ReadNextCommand(cancellationToken).ConfigureAwait(false);
-            }
-
-            if (!await Bus.WaitForRestOfMessage(connection, commandBuffer, messageLength,
-                    cancellationToken).ConfigureAwait(false))
-            {
-                throw new TimeoutException("Timeout waiting for command of reply message");
-            }
-
-            // Stamped before any parsing so the idle line delay is measured from the wire, not from
-            // however long this PD's handlers take.
-            _commandReceivedTimestamp = Stopwatch.GetTimestamp();
-
-            var rawCommand = commandBuffer.ToArray();
-            bool isDataCorrect = IncomingMessage.IsCheckCharacterCorrect(rawCommand);
-            byte address = (byte)(rawCommand[1] & Message.AddressMask);
-
-            // Frames for other PDs are ignored, including frames with a bad check byte.
-            if (address != Address && address != ControlPanel.ConfigurationAddress)
-            {
-                return await ReadNextCommand(cancellationToken).ConfigureAwait(false);
-            }
-
-            var command = new IncomingMessage(rawCommand.AsSpan(), this, isDataCorrect);
-
-            if (command.Type != (byte)CommandType.Poll)
-            {
-                Logger?.LogInformation("Received Command: {CommandType}", Enum.GetName(typeof(CommandType), command.Type));
-                Logger?.LogDebug("Incoming: {Data}", BitConverter.ToString(commandBuffer.ToArray()));
-            }
-
-            var commandHandled = await HandleCommand(command);
-            return commandHandled ? await ReadNextCommand(cancellationToken) : command;
         }
+
+        /// <summary>
+        /// Checks the address field of a frame against this PD's address and the broadcast address 0x7F. The
+        /// field is compared whole, so a reply, which carries the replying PD's address with the reply flag
+        /// 0x80 set, never matches (OSDP v2.2.2 subclause 5.9, Table 1).
+        /// </summary>
+        private bool IsAddressedToThisPd(byte addressField) =>
+            addressField == Address || addressField == ControlPanel.ConfigurationAddress;
 
         internal async Task SendReply(OutgoingReply reply, bool sendUnsecured = false)
         {

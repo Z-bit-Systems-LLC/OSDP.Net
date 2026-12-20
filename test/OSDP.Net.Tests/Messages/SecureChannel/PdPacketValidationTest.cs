@@ -101,6 +101,38 @@ internal class PdPacketValidationTest
     }
 
     [Test]
+    public async Task ReplyFromAPdAtThisAddress_IsIgnored()
+    {
+        await using var pd = new PdUnderTest();
+        var reply = new OutgoingMessage((byte)(TestAddress | 0x80), new Control(1, true, hasSecurityControlBlock: false),
+            new Ack()).BuildMessage(null);
+        var forThisPd = BuildPollCommand(sequence: 2, useCrc: true);
+
+        var received = await pd.SendAndReadCommand([.. reply, .. forThisPd]);
+
+        Assert.That(received.Type, Is.EqualTo((byte)CommandType.Poll));
+        Assert.That(received.Sequence, Is.EqualTo(2));
+        Assert.That(await pd.ReadReply(NoReplyTimeout), Is.Null, "The PD answered another PD's reply");
+    }
+
+    [Test]
+    public async Task ManyFramesForOtherPds_AreSkipped()
+    {
+        // A PD sharing a line reads every frame for the other PDs on it, and frames already received are
+        // read without waiting, so skipping them must not nest a call for each one
+        const int otherPdFrameCount = 20000;
+        await using var pd = new PdUnderTest();
+        var forAnotherPd = BuildPollCommand(sequence: 1, useCrc: true, address: OtherAddress);
+        var frames = Enumerable.Repeat(forAnotherPd, otherPdFrameCount).SelectMany(frame => frame);
+        var forThisPd = BuildPollCommand(sequence: 2, useCrc: true);
+
+        var received = await pd.SendAndReadCommand([.. frames, .. forThisPd]);
+
+        Assert.That(received.Address, Is.EqualTo(TestAddress));
+        Assert.That(received.Sequence, Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task FrameWithLengthTooShortForAnyFrame_IsDiscarded()
     {
         await using var pd = new PdUnderTest();
