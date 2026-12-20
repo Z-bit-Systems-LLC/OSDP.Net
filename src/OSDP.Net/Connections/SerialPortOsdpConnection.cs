@@ -165,11 +165,16 @@ namespace OSDP.Net.Connections
         }
 
         /// <inheritdoc />
+        /// <remarks>
+        /// Safe to call from two places at once, such as a listener stopping while the handler of the
+        /// connection closes it: only one of them closes the port. <see cref="SerialPort"/> throws if
+        /// it is closed twice at the same time.
+        /// </remarks>
         public override Task Close()
         {
-            _serialPort?.Close();
-            _serialPort?.Dispose();
-            _serialPort = null;
+            var serialPort = Interlocked.Exchange(ref _serialPort, null);
+            serialPort?.Close();
+            serialPort?.Dispose();
             IsOpen = false;
             return Task.CompletedTask;
         }
