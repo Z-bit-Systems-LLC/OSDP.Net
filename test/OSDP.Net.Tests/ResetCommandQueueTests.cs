@@ -47,10 +47,6 @@ public class ResetCommandQueueTests
     /// <summary>
     /// The osdp_OUT and osdp_BUZ commands the PD received, in order.
     /// </summary>
-    /// <remarks>
-    /// The two commands under test are of different types because the control panel matches a reply to the
-    /// command it answers by command type, so two commands of the same type in flight would share a reply.
-    /// </remarks>
     private static CommandType[] CommandsUnderTest(ScriptedPdConnection pd) => pd.Commands
         .Select(command => (CommandType)command.Type)
         .Where(type => type is CommandType.OutputControl or CommandType.BuzzerControl)

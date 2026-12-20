@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Threading;
+using OSDP.Net.Model.CommandData;
 
 namespace OSDP.Net.Messages;
 
@@ -6,6 +8,7 @@ internal class ReplyTracker
 {
     private readonly OutgoingMessage _issuingCommand;
     private readonly DeviceProxy _device;
+    private int _claimed;
 
     public ReplyTracker(Guid connectionId, IncomingMessage replyMessage, OutgoingMessage issuingCommand,
         DeviceProxy device)
@@ -35,13 +38,23 @@ internal class ReplyTracker
     public bool IsValidReply => ReplyMessage.Address == _issuingCommand.Address && ReplyMessage.IsDataCorrect;
 
     /// <summary>
-    /// Determines if the given address and command code match the issuing command.
+    /// Determines if this is the reply to the given command sent to the given address. The command must be
+    /// the same object, not just one of the same type, so that a reply goes to the call that sent its command
+    /// even while other commands of that type are waiting for replies. A retry, or a resend after the
+    /// connection is reset, sends the same object again.
     /// </summary>
-    /// <param name="address">The device address to check against the issuing command's address.</param>
-    /// <param name="commandCode">The command code to check against the issuing command's command code.</param>
-    /// <returns>True if the provided address and command code match the issuing command; otherwise false.</returns>
-    public bool MatchIssuingCommand(byte address, byte commandCode) =>
-        address.Equals(_issuingCommand.Address) && commandCode.Equals(_issuingCommand.Code);
+    /// <param name="address">The device address the command was sent to.</param>
+    /// <param name="command">The command that was sent.</param>
+    /// <returns>True if this reply answers that command; otherwise false.</returns>
+    public bool IsReplyTo(byte address, CommandData command) =>
+        address == _issuingCommand.Address && ReferenceEquals(command, _issuingCommand.PayloadData);
+
+    /// <summary>
+    /// Claims this reply for one caller. A command object sent twice before its first reply arrives gets two
+    /// replies, and each must go to a different call.
+    /// </summary>
+    /// <returns>True for the first caller to claim the reply; otherwise false.</returns>
+    internal bool TryClaim() => Interlocked.Exchange(ref _claimed, 1) == 0;
 
     /// <summary>
     /// Indicates whether the issuing command was a step of the secure channel handshake (osdp_CHLNG or osdp_SCRYPT).

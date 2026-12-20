@@ -65,7 +65,6 @@ public class SecureSessionCheckCharacterErrorTests
             var completed = await Task.WhenAny(secureChannelEstablished.Task, Task.Delay(8000));
             Assert.That(completed, Is.SameAs(secureChannelEstablished.Task), "Secure channel should be set up");
 
-            // Of different types, because the control panel matches a reply to its command by type
             var first = panel.OutputControl(connectionId, DeviceAddress, TurnOffOutput);
             var second = panel.ReaderBuzzerControl(connectionId, DeviceAddress, Beep);
 

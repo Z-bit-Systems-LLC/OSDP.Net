@@ -1116,7 +1116,11 @@ namespace OSDP.Net
             void EventHandler(object sender, ReplyEventArgs replyEventArgs)
             {
                 var reply = replyEventArgs.Reply;
-                if (!reply.MatchIssuingCommand(address, command.Code)) return;
+
+                // Only the reply to this call's own command, on this connection. A call that already has its
+                // reply leaves the next one to another call that sent the same command object.
+                if (source.Task.IsCompleted || reply.ConnectionId != connectionId ||
+                    !reply.IsReplyTo(address, command) || !reply.TryClaim()) return;
 
                 if (throwOnNak && replyEventArgs.Reply.ReplyMessage.Type == (byte)ReplyType.Nak)
                 {
