@@ -3,8 +3,8 @@ using System;
 namespace OSDP.Net.Pairing;
 
 /// <summary>
-/// An ML-DSA-44 certificate authority that issues <see cref="C509Certificate"/> device
-/// certificates. Provides a deterministic demonstration CA derived from a fixed seed so that
+/// An ML-DSA-44 certificate authority that issues X.509 device
+/// certificates (<see cref="PairingCertificate"/>). Provides a deterministic demonstration CA derived from a fixed seed so that
 /// demo/test certificates are reproducible; production deployments supply their own key.
 /// </summary>
 public sealed class CertificateAuthority
@@ -26,20 +26,40 @@ public sealed class CertificateAuthority
         0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F
     };
 
+    // Fixed so that a CA rebuilt from the same seed and name has the same certificate.
+    private static readonly byte[] CertificateSerialNumber = { 1 };
+    private static readonly DateTimeOffset CertificateNotBefore = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset CertificateNotAfter = new(9999, 12, 31, 23, 59, 59, TimeSpan.Zero);
+
     private readonly byte[] _privateKey;
+    private readonly byte[] _encodedName;
+    private readonly byte[] _certificate;
 
     private CertificateAuthority(string name, byte[] publicKey, byte[] privateKey)
     {
         Name = name;
         PublicKey = publicKey;
         _privateKey = privateKey;
+        _encodedName = X509Codec.EncodeName((X509Codec.CommonNameOid, name));
+
+        var tbs = X509Codec.EncodeAuthorityTbs(CertificateSerialNumber, _encodedName, CertificateNotBefore,
+            CertificateNotAfter, publicKey);
+        _certificate = X509Codec.EncodeCertificate(tbs, PairingCryptoProvider.MLDsaSign(privateKey, tbs));
     }
 
-    /// <summary>Gets the CA name placed in the issuer field of issued certificates.</summary>
+    /// <summary>
+    /// Gets the CA name, which issued certificates carry as the common name of their issuer.
+    /// </summary>
     public string Name { get; }
 
     /// <summary>Gets the 1312-byte ML-DSA-44 CA public key used to verify issued certificates.</summary>
     public byte[] PublicKey { get; }
+
+    /// <summary>
+    /// Returns the DER encoding of the self-signed X.509 CA certificate, for provisioning peers with
+    /// <see cref="PairingTrustAnchor.FromCaCertificate"/> or for use with other PKI tooling.
+    /// </summary>
+    public byte[] EncodeCertificate() => (byte[])_certificate.Clone();
 
     /// <summary>
     /// Creates a certificate authority from a 32-byte ML-DSA-44 seed. The same seed always
@@ -72,7 +92,7 @@ public sealed class CertificateAuthority
     /// </summary>
     /// <param name="identity">The subject device identity.</param>
     /// <param name="devicePublicKey">The 1312-byte device ML-DSA-44 public key.</param>
-    public C509Certificate IssueCertificate(DeviceIdentity identity, byte[] devicePublicKey) =>
+    public PairingCertificate IssueCertificate(DeviceIdentity identity, byte[] devicePublicKey) =>
         IssueCertificate(identity, devicePublicKey, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow + DefaultValidity);
 
     /// <summary>
@@ -83,8 +103,8 @@ public sealed class CertificateAuthority
     /// <param name="devicePublicKey">The 1312-byte device ML-DSA-44 public key.</param>
     /// <param name="notBefore">The start of the validity window.</param>
     /// <param name="notAfter">The end of the validity window.</param>
-    /// <param name="serialNumber">Optional 8-byte serial number; a random one is assigned when omitted.</param>
-    public C509Certificate IssueCertificate(DeviceIdentity identity, byte[] devicePublicKey,
+    /// <param name="serialNumber">Optional serial number, at most 20 bytes; a random one is assigned when omitted.</param>
+    public PairingCertificate IssueCertificate(DeviceIdentity identity, byte[] devicePublicKey,
         DateTimeOffset notBefore, DateTimeOffset notAfter, byte[] serialNumber = null)
     {
         if (identity == null)
@@ -92,8 +112,7 @@ public sealed class CertificateAuthority
             throw new ArgumentNullException(nameof(identity));
         }
 
-        var serial = serialNumber ?? PairingCryptoProvider.RandomBytes(8);
-        return C509Certificate.Create(serial, Name, notBefore.ToUnixTimeSeconds(), notAfter.ToUnixTimeSeconds(),
-            identity, devicePublicKey, _privateKey);
+        return PairingCertificate.Create(serialNumber ?? PairingCertificate.RandomSerialNumber(), _encodedName,
+            X509Codec.KeyIdentifier(PublicKey), notBefore, notAfter, identity, devicePublicKey, _privateKey);
     }
 }

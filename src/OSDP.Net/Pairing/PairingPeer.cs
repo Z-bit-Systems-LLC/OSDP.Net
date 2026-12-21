@@ -8,14 +8,14 @@ namespace OSDP.Net.Pairing;
 /// </summary>
 internal static class PairingPeer
 {
-    internal static C509Certificate ResolveAndValidate(PairingConfiguration configuration, int credentialType,
+    internal static PairingCertificate ResolveAndValidate(PairingConfiguration configuration, int credentialType,
         byte[] credential)
     {
-        C509Certificate certificate;
+        PairingCertificate certificate;
         switch (credentialType)
         {
             case PairingMessages.CredentialTypeCertificate:
-                certificate = C509Certificate.Decode(credential);
+                certificate = PairingCertificate.Decode(credential);
                 break;
             case PairingMessages.CredentialTypeThumbprint:
                 certificate = configuration.ResolvePeerCertificate?.Invoke(credential);

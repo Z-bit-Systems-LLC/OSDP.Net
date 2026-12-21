@@ -38,7 +38,7 @@ internal sealed class PdPairingSession
     private byte[] _sharedSecret;
     private byte[] _th4;
     private byte[] _scbk;
-    private C509Certificate _peerCertificate;
+    private PairingCertificate _peerCertificate;
 
     internal PdPairingSession(PairingConfiguration configuration, byte[] nonceP = null)
     {
@@ -47,7 +47,7 @@ internal sealed class PdPairingSession
     }
 
     /// <summary>Gets the authenticated ACU certificate once message 1 has been processed.</summary>
-    internal C509Certificate PeerCertificate => _peerCertificate;
+    internal PairingCertificate PeerCertificate => _peerCertificate;
 
     /// <summary>
     /// Validates message 1, enforces re-pairing policy, encapsulates to the ACU ephemeral key, and

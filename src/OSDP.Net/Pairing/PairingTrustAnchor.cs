@@ -1,25 +1,31 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace OSDP.Net.Pairing;
 
 /// <summary>
 /// Describes which peer certificates a side is willing to accept during pairing, either by
-/// trusting a certificate authority public key or by pinning a set of certificate thumbprints.
+/// trusting a certificate authority or by pinning a set of certificate thumbprints.
 /// </summary>
 public sealed class PairingTrustAnchor
 {
     private readonly byte[] _caPublicKey;
+    private readonly byte[] _caName;
+    private readonly byte[] _caKeyIdentifier;
     private readonly HashSet<string> _pinnedThumbprints;
 
-    private PairingTrustAnchor(byte[] caPublicKey, HashSet<string> pinnedThumbprints)
+    private PairingTrustAnchor(byte[] caPublicKey, byte[] caName, byte[] caKeyIdentifier,
+        HashSet<string> pinnedThumbprints)
     {
         _caPublicKey = caPublicKey;
+        _caName = caName;
+        _caKeyIdentifier = caKeyIdentifier;
         _pinnedThumbprints = pinnedThumbprints;
     }
 
-    /// <summary>Gets a value indicating whether this anchor validates against a CA public key.</summary>
+    /// <summary>Gets a value indicating whether this anchor validates against a CA.</summary>
     public bool IsCaAnchor => _caPublicKey != null;
 
     /// <summary>Creates a trust anchor that accepts any certificate issued by the given CA.</summary>
@@ -31,10 +37,42 @@ public sealed class PairingTrustAnchor
             throw new ArgumentNullException(nameof(certificateAuthority));
         }
 
-        return FromCaPublicKey(certificateAuthority.PublicKey);
+        return FromCaCertificate(certificateAuthority.EncodeCertificate());
     }
 
-    /// <summary>Creates a trust anchor that accepts any certificate signed by the given CA public key.</summary>
+    /// <summary>
+    /// Creates a trust anchor from an X.509 CA certificate. Accepted peer certificates must name
+    /// this CA as their issuer, match its key identifier when both certificates carry one, and be
+    /// signed by its key.
+    /// </summary>
+    /// <remarks>
+    /// The CA certificate is trusted because the caller supplies it, so its own signature and
+    /// validity window are not checked.
+    /// </remarks>
+    /// <param name="caCertificate">The ML-DSA-44 CA certificate, encoded as DER or PEM.</param>
+    /// <exception cref="FormatException">Thrown when the data is not a supported CA certificate.</exception>
+    public static PairingTrustAnchor FromCaCertificate(byte[] caCertificate)
+    {
+        if (caCertificate == null)
+        {
+            throw new ArgumentNullException(nameof(caCertificate));
+        }
+
+        var certificate = X509Codec.Parse(DecodePem(caCertificate));
+        if (!certificate.IsCertificateAuthority || !certificate.AllowsCertificateSigning)
+        {
+            throw new FormatException("The certificate does not belong to a certificate authority.");
+        }
+
+        return new PairingTrustAnchor(certificate.PublicKey, certificate.Subject.Encoded,
+            certificate.SubjectKeyIdentifier, null);
+    }
+
+    /// <summary>
+    /// Creates a trust anchor that accepts any certificate signed by the given CA public key. The
+    /// issuer name is not checked; prefer <see cref="FromCaCertificate"/> when the CA certificate
+    /// is available.
+    /// </summary>
     /// <param name="caPublicKey">The 1312-byte ML-DSA-44 CA public key.</param>
     public static PairingTrustAnchor FromCaPublicKey(byte[] caPublicKey)
     {
@@ -43,7 +81,7 @@ public sealed class PairingTrustAnchor
             throw new ArgumentNullException(nameof(caPublicKey));
         }
 
-        return new PairingTrustAnchor((byte[])caPublicKey.Clone(), null);
+        return new PairingTrustAnchor((byte[])caPublicKey.Clone(), null, null, null);
     }
 
     /// <summary>
@@ -64,7 +102,7 @@ public sealed class PairingTrustAnchor
             throw new ArgumentException("At least one thumbprint is required.", nameof(thumbprints));
         }
 
-        return new PairingTrustAnchor(null, pinned);
+        return new PairingTrustAnchor(null, null, null, pinned);
     }
 
     /// <summary>
@@ -76,7 +114,7 @@ public sealed class PairingTrustAnchor
     /// <param name="certificate">The peer certificate to validate.</param>
     /// <param name="now">Optional reference time for validity-window enforcement.</param>
     /// <returns><c>true</c> if the certificate is acceptable; otherwise <c>false</c>.</returns>
-    public bool Validate(C509Certificate certificate, DateTimeOffset? now = null)
+    public bool Validate(PairingCertificate certificate, DateTimeOffset? now = null)
     {
         if (certificate == null)
         {
@@ -90,10 +128,44 @@ public sealed class PairingTrustAnchor
 
         if (IsCaAnchor)
         {
-            return certificate.VerifySignature(_caPublicKey);
+            return IsIssuedByCa(certificate) && certificate.VerifySignature(_caPublicKey);
         }
 
         return certificate.VerifySelfSignature() && _pinnedThumbprints.Contains(ToHex(certificate.Thumbprint));
+    }
+
+    private bool IsIssuedByCa(PairingCertificate certificate)
+    {
+        if (_caName != null && !_caName.SequenceEqual(certificate.IssuerName))
+        {
+            return false;
+        }
+
+        return _caKeyIdentifier == null || certificate.AuthorityKeyIdentifier == null ||
+               _caKeyIdentifier.SequenceEqual(certificate.AuthorityKeyIdentifier);
+    }
+
+    /// <summary>Returns the DER content of a PEM certificate, or the data unchanged if it is not PEM.</summary>
+    private static byte[] DecodePem(byte[] data)
+    {
+        const string header = "-----BEGIN CERTIFICATE-----";
+        const string footer = "-----END CERTIFICATE-----";
+
+        var text = Encoding.ASCII.GetString(data);
+        var start = text.IndexOf(header, StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return data;
+        }
+
+        start += header.Length;
+        var end = text.IndexOf(footer, start, StringComparison.Ordinal);
+        if (end < 0)
+        {
+            throw new FormatException("The PEM certificate has no end marker.");
+        }
+
+        return Convert.FromBase64String(text.Substring(start, end - start));
     }
 
     private static string ToHex(byte[] value) => BitConverter.ToString(value).Replace("-", string.Empty);

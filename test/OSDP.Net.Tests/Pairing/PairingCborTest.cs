@@ -52,7 +52,7 @@ public class PairingCborTest
         {
             reader.ReadArrayStart(4, "Test structure");
             var result = (reader.ReadNonNegativeInt32(), reader.ReadByteString(), reader.ReadTextString(),
-                reader.ReadNonNegativeInt64());
+                reader.ReadUInt64());
             reader.ReadEndArray();
             return result;
         });
@@ -153,12 +153,5 @@ public class PairingCborTest
     {
         Assert.Throws<FormatException>(() =>
             PairingCbor.Decode(Convert.FromHexString(hex), r => r.ReadNonNegativeInt32()));
-    }
-
-    [Test]
-    public void ReadNonNegativeInt64_AboveInt64Max_Throws()
-    {
-        Assert.Throws<FormatException>(() =>
-            PairingCbor.Decode(Convert.FromHexString("1B8000000000000000"), r => r.ReadNonNegativeInt64()));
     }
 }

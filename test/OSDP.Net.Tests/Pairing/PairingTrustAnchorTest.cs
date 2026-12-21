@@ -31,6 +31,38 @@ public class PairingTrustAnchorTest
     }
 
     [Test]
+    public void CaCertificateAnchor_RejectsSameKeyUnderDifferentIssuerName()
+    {
+        var renamedCa = CertificateAuthority.FromSeed(CertificateAuthority.DemoSeed, "RENAMED-CA");
+        var certificate = PairingCredentials.Generate(Identity, renamedCa).Certificate;
+        var demoCa = CertificateAuthority.Demo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PairingTrustAnchor.FromCaCertificate(demoCa.EncodeCertificate()).Validate(certificate),
+                Is.False);
+            Assert.That(PairingTrustAnchor.FromCaPublicKey(demoCa.PublicKey).Validate(certificate), Is.True);
+        });
+    }
+
+    [Test]
+    public void CaCertificateAnchor_RejectsForgedIssuerName()
+    {
+        var impostor = CertificateAuthority.Create(CertificateAuthority.DemoName);
+        var certificate = PairingCredentials.Generate(Identity, impostor).Certificate;
+
+        Assert.That(PairingTrustAnchor.FromCa(CertificateAuthority.Demo()).Validate(certificate), Is.False);
+    }
+
+    [Test]
+    public void FromCaCertificate_DeviceCertificate_Throws()
+    {
+        var certificate = PairingCredentials.GenerateSelfSigned(Identity).Certificate;
+
+        Assert.Throws<FormatException>(() => PairingTrustAnchor.FromCaCertificate(certificate.Encode()));
+    }
+
+    [Test]
     public void CaAnchor_EnforcesValidityWindowWhenNowProvided()
     {
         var ca = CertificateAuthority.Demo();

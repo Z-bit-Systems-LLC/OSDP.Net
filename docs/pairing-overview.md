@@ -13,7 +13,7 @@ EDHOC-style, post-quantum key agreement that establishes the 32-byte OSDP 3 Secu
 1. [Introduction](#1-introduction)
 2. [Relationship to OSDP 3](#2-relationship-to-osdp-3)
 3. [Cryptographic Primitives](#3-cryptographic-primitives)
-4. [C.509 Certificate Profile](#4-c509-certificate-profile)
+4. [X.509 Certificate Profile](#4-x509-certificate-profile)
 5. [Handshake Protocol](#5-handshake-protocol)
 6. [Transcript and Key Schedule](#6-transcript-and-key-schedule)
 7. [Transport and Framing](#7-transport-and-framing)
@@ -98,34 +98,48 @@ All primitives are provided by BouncyCastle on every target framework for a sing
 code path. ML-DSA signing is deterministic so demonstration certificates and test vectors are
 reproducible.
 
-## 4. C.509 Certificate Profile
+## 4. X.509 Certificate Profile
 
-A certificate is a deterministic (canonical) CBOR two-element array `[ TBS, signature ]`. The TBS is
-an 8-element array:
+Devices present a standard X.509 v3 certificate (RFC 5280) in DER, with an ML-DSA-44 key and
+signature encoded as RFC 9881 specifies:
 
 ```
-TBS = [
-  version:          1                     ; uint
-  serialNumber:     bstr(8)               ; issuer-assigned
-  issuer:           tstr                  ; CA common name, or "self" for self-signed
-  validity:         [ notBefore, notAfter ]   ; two uints, Unix seconds
-  subject:          [ manufacturer, model, serialNumber ]   ; three tstr (802.1AR IDevID)
-  publicKeyAlg:     1                     ; uint, 1 = ML-DSA-44
-  publicKey:        bstr(1312)            ; ML-DSA-44 subject public key
-  signatureAlg:     1                     ; uint, 1 = ML-DSA-44
-]
-signature = ML-DSA-44.Sign(issuerPrivateKey, "OSDP-C509-v1" || TBS_encoded)   ; deterministic
+Certificate
+  tbsCertificate
+    version              v3
+    serialNumber         positive INTEGER, at most 20 bytes
+    signature            id-ml-dsa-44 (2.16.840.1.101.3.4.3.17), parameters absent
+    issuer               the CA's subject name, or the subject itself for self-signed
+    validity             UTCTime through 2049, GeneralizedTime from 2050
+    subject              O = manufacturer, CN = model, serialNumber = serial number (802.1AR)
+    subjectPublicKeyInfo id-ml-dsa-44, BIT STRING holding the raw 1312-byte key
+    extensions           authorityKeyIdentifier (CA-issued only)
+                         keyUsage = digitalSignature (critical)
+  signatureAlgorithm     id-ml-dsa-44, parameters absent
+  signatureValue         ML-DSA-44.Sign(issuerPrivateKey, tbsCertificate), 2420 bytes
 ```
 
-- **Encoding** is canonical CBOR (definite lengths, shortest integer form) so the encoding of a
-  certificate is unique. Signatures and thumbprints are computed over this encoding.
-- **Thumbprint** = SHA-256 of the full canonical certificate encoding. Used for by-reference
-  credential presentation once a peer has cached the certificate.
-- **Self-signed** certificates set `issuer = "self"` and are signed by the subject key; a peer
-  trusts them by pinning their thumbprint.
+- **Signature**: pure ML-DSA-44 with an empty context over the DER `tbsCertificate`, with no
+  additional prefix. OSDP.Net signs deterministically; verifiers accept either variant.
+- **Strict parsing**: only DER is accepted. A receiver rejects any other algorithm, duplicate
+  extensions, unknown critical extensions, CA certificates presented as a device, a `keyUsage`
+  without `digitalSignature`, and trailing bytes. Unknown non-critical extensions and other subject
+  attributes are ignored. All extensions are optional on receipt.
+- **Identity fields**: each value is at most 64 characters. `serialNumber` is a PrintableString, so
+  it is limited to letters, digits, spaces and `' ( ) + , - . / : = ?`. O and CN are UTF8String, or
+  PrintableString on receipt. A blank field is left out, and at least one must be present.
+- **Thumbprint** = SHA-256 of the full DER encoding, which is the standard certificate fingerprint
+  (`openssl x509 -fingerprint -sha256`). Used for pinning and by-reference presentation.
+- **CA trust**: the peer certificate must name the CA certificate's subject as its issuer, match its
+  subject key identifier when both certificates carry one, and be signed by its key. Only the device
+  certificate is sent, so it must be issued directly by the trusted CA; intermediate CAs are not
+  supported.
+- **Self-signed** certificates have identical issuer and subject names and are signed by the subject
+  key; a peer trusts them by pinning their thumbprint.
 - **Demonstration CA**: `CertificateAuthority.Demo()` is derived from the fixed 32-byte seed
   `40 41 … 5F` (identical to the well-known OSDP 3 demo key which is never use in production). It lets a demo
-  ACU and PD trust each other with no configuration.
+  ACU and PD trust each other with no configuration. Its CA certificate is also fixed (serial 1,
+  valid from 2020-01-01 to 9999-12-31).
 
 ## 5. Handshake Protocol
 
@@ -133,8 +147,8 @@ Three messages plus a result, ACU = initiator, PD = responder. `||` is concatena
 
 ```
 Message 1  (ACU -> PD)
-  version(1) | suite(1)=0x01 | nonce_A(16) | ek_A(1184 ML-KEM encaps key)
-  | credType_A(1) | cred_A            ; credential: full cert or 32-byte thumbprint
+  version(1)=0x01 | suite(1)=0x01 | nonce_A(16) | ek_A(1184 ML-KEM encaps key)
+  | credType_A(1) | cred_A            ; credential: DER certificate (0) or 32-byte thumbprint (1)
 
 Message 2  (PD -> ACU)
   core = [ nonce_P(16) | ct(1088 ML-KEM ciphertext) | credType_P(1) | cred_P ]
@@ -149,6 +163,8 @@ Result     (PD -> ACU)
   status(1)   ; 0x00 success, 0x01 auth-fail, 0x02 persist-fail, 0x03 policy, 0x04 protocol
   mac_R(32)   = HMAC-SHA256(K_m4, TH4)   ; present only on success
 ```
+
+A PD answers any version it does not implement with `Result(protocol)`.
 
 Mutual authentication:
 
@@ -212,9 +228,9 @@ and queues the fragmented response for delivery on subsequent polls (the ACU set
 fast-poll multipart mode during the exchange). A message-1 first fragment always resets the PD
 session (retry-friendly); a 30-second inactivity timeout discards a stalled session.
 
-Approximate sizes: message 1 ≈ 5.3 KB, message 2 ≈ 7.7 KB, message 3 ≈ 2.5 KB, result ≈ 60 B. On
-TCP/loopback the full exchange completes in under two seconds; at 9600 baud it takes roughly
-15–20 seconds.
+Approximate sizes: message 1 ≈ 5.2 KB, message 2 ≈ 7.6 KB, message 3 ≈ 2.5 KB, result ≈ 60 B. On
+TCP/loopback the full exchange completes in under two seconds. Measured over RS-485, it takes about
+5 seconds at 115200 baud and 25 seconds at 9600 baud.
 
 ## 8. Failure Handling
 
@@ -241,6 +257,16 @@ Demo CA seed  = 40 41 42 43 44 45 46 47 48 49 4A 4B 4C 4D 4E 4F
 
 SHA-256(demo CA ML-DSA-44 public key) =
   6C1C65071979225A139B3EC84688E2688EC30FABE8CC510CB688BC435F2D3CB9
+
+SHA-256(demo CA certificate, DER) =
+  032A6E033750E07636A27B3B066CA1B976E9EB1AE681A48E6011DDF072B19BD4
+
+Device certificate issued by the demo CA:
+  device key seed = 11 12 .. 30     serialNumber = 10 20 30 40 50 60 70 80
+  subject         = O=ACME Access, CN=AR-200, serialNumber=SN-0001
+  validity        = 1700000000 .. 2000000000 (Unix seconds)
+SHA-256(device certificate, DER) =
+  3581B156B0DB9917D1FFB26F654DFD0A26BB178020AC651249841BEC50FAE1B8
 ```
 
 ### 9.2 ML-KEM public key (seed 0x00..0x3F)
@@ -296,7 +322,13 @@ PairingResult result = await panel.PairDevice(connectionId, address, acuConfig, 
 panel.AddDevice(connectionId, address, true, true, result.Scbk, SecureChannelVersion.OSDP3,
     skipConnectBackoff: TimeSpan.FromSeconds(3)); // OSDP 3
 
+// To trust a CA you do not hold the key for, load its certificate (DER or PEM):
+// PairingTrustAnchor.FromCaCertificate(File.ReadAllBytes("site-ca.pem"))
+
 // PD side (on the DeviceConfiguration)
+config.RequireSecurity = false;                             // pairing runs in cleartext
+config.SecureChannelVersion = SecureChannelVersion.OSDP3;
+config.SecurityKey = new byte[32];                          // placeholder until pairing sets the key
 config.Pairing = new PairingConfiguration(
     PairingCredentials.Generate(new DeviceIdentity("ACME Access", "AR-200", "PD-0001"), ca),
     PairingTrustAnchor.FromCa(ca))
@@ -336,8 +368,8 @@ derived key on its running OSDP 3 channel in place after the exchange (see
 - [ ] ML-DSA-44 deterministic sign / verify; seeded keygen (demo CA reproducibility)
 - [ ] HKDF-SHA256 (RFC 5869) extract and expand
 - [ ] Canonical CBOR writer/reader (definite lengths, shortest integer form)
-- [ ] C.509 encode/decode, signature over `"OSDP-C509-v1" || TBS`, SHA-256 thumbprint
-- [ ] Trust anchor validation: CA-signature and pinned-thumbprint modes
+- [ ] X.509 DER encode and strict parse, ML-DSA-44 signature over the TBS, SHA-256 thumbprint
+- [ ] Trust anchor validation: CA certificate (issuer name, key identifier, signature) and pinned-thumbprint modes
 - [ ] Message 1–3 and Result encode/parse with the message-type tag
 - [ ] Transcript hashes TH1–TH4 and the HKDF key schedule
 - [ ] ACU state machine: create msg1 → process msg2 → process result

@@ -5,7 +5,7 @@ namespace OSDP.Net.Pairing;
 /// <summary>
 /// The manufacturer/model/serial triple that identifies a device, following the
 /// IEEE 802.1AR IDevID subject convention. Carried in the subject field of a
-/// <see cref="C509Certificate"/>.
+/// <see cref="PairingCertificate"/>.
 /// </summary>
 public sealed class DeviceIdentity
 {

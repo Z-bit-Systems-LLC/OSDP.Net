@@ -6,7 +6,7 @@ namespace OSDP.Net.Pairing;
 /// </summary>
 public sealed class PairingResult
 {
-    internal PairingResult(byte[] scbk, C509Certificate peerCertificate)
+    internal PairingResult(byte[] scbk, PairingCertificate peerCertificate)
     {
         Scbk = scbk;
         PeerCertificate = peerCertificate;
@@ -20,7 +20,7 @@ public sealed class PairingResult
     public byte[] Scbk { get; }
 
     /// <summary>Gets the authenticated peer certificate.</summary>
-    public C509Certificate PeerCertificate { get; }
+    public PairingCertificate PeerCertificate { get; }
 
     /// <summary>Gets the authenticated peer device identity.</summary>
     public DeviceIdentity PeerIdentity => PeerCertificate.Subject;

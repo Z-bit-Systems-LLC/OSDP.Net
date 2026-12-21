@@ -1,7 +1,7 @@
 # Plan: Switch pairing certificates from C509 to X.509 (ML-DSA-44)
 
 ## Decisions
-- Drop C509 completely: no dual support, no C509 credential type, no C509 code left behind. Pairing is experimental, so bump the message 1 version byte to 2; a C509-only peer then fails with a clear protocol error.
+- Drop C509 completely: no dual support, no C509 credential type, no C509 code left behind. C509 was only a local experiment, so the message 1 version stays at 1.
 - Profile: X.509 v3 DER with an ML-DSA-44 key and signature per RFC 9881 (OID 2.16.840.1.101.3.4.3.17, no parameters). Pure ML-DSA, empty context, signed over the DER TBS; the "OSDP-C509-v1" prefix goes away.
 - Subject maps DeviceIdentity to O = manufacturer, CN = model, serialNumber = serial (802.1AR). Issuer is the CA's subject name, or the subject itself when self-signed.
 - Extensions: authority key identifier plus critical keyUsage(digitalSignature); reject any unknown critical extension. Measured cost is about +173 bytes per certificate.

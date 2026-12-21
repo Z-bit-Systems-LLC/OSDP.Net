@@ -216,7 +216,7 @@ panel.AddDevice(connectionId, address, useCrc: true, useSecureChannel: true,
 ### Asymmetric Device Pairing (experimental)
 
 An experimental profile establishes the 32-byte OSDP 3 SCBK out-of-band via an EDHOC-style,
-post-quantum key agreement (ML-KEM-768 / ML-DSA-44) with C.509 device certificates, replacing the
+post-quantum key agreement (ML-KEM-768 / ML-DSA-44) with X.509 device certificates, replacing the
 shared-symmetric-key model and Installation Mode. Pairing is strictly opt-in — devices without a
 pairing configuration remain symmetric-only. See the [Asymmetric Pairing Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/pairing-overview.md).
 

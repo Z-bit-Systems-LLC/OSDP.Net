@@ -11,14 +11,14 @@ public sealed class PairingCredentials
 {
     private readonly byte[] _privateKey;
 
-    private PairingCredentials(C509Certificate certificate, byte[] privateKey)
+    private PairingCredentials(PairingCertificate certificate, byte[] privateKey)
     {
         Certificate = certificate;
         _privateKey = privateKey;
     }
 
     /// <summary>Gets the certificate that binds this device's identity to its public key.</summary>
-    public C509Certificate Certificate { get; }
+    public PairingCertificate Certificate { get; }
 
     /// <summary>Gets the 1312-byte ML-DSA-44 public key certified by <see cref="Certificate"/>.</summary>
     public byte[] PublicKey => Certificate.PublicKey;
@@ -52,9 +52,8 @@ public sealed class PairingCredentials
     {
         var keyPair = PairingCryptoProvider.GenerateMLDsaKeyPair(seed);
         var now = DateTimeOffset.UtcNow;
-        var certificate = C509Certificate.Create(PairingCryptoProvider.RandomBytes(8), C509Certificate.SelfIssuer,
-            now.ToUnixTimeSeconds(), (now + CertificateAuthority.DefaultValidity).ToUnixTimeSeconds(), identity,
-            keyPair.PublicKey, keyPair.PrivateKey);
+        var certificate = PairingCertificate.Create(PairingCertificate.RandomSerialNumber(), null, null, now,
+            now + CertificateAuthority.DefaultValidity, identity, keyPair.PublicKey, keyPair.PrivateKey);
         return new PairingCredentials(certificate, keyPair.PrivateKey);
     }
 
@@ -64,7 +63,7 @@ public sealed class PairingCredentials
     /// </summary>
     /// <param name="certificate">The device certificate.</param>
     /// <param name="encodedPrivateKey">The encoded ML-DSA-44 private key matching the certificate public key.</param>
-    public static PairingCredentials FromExisting(C509Certificate certificate, byte[] encodedPrivateKey)
+    public static PairingCredentials FromExisting(PairingCertificate certificate, byte[] encodedPrivateKey)
     {
         if (certificate == null)
         {

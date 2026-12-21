@@ -28,7 +28,7 @@ internal sealed class AcuPairingSession
     private byte[] _th4;
     private byte[] _confirmationKm4;
     private byte[] _scbk;
-    private C509Certificate _peerCertificate;
+    private PairingCertificate _peerCertificate;
 
     internal AcuPairingSession(PairingConfiguration configuration, byte[] ephemeralSeed = null, byte[] nonceA = null)
     {

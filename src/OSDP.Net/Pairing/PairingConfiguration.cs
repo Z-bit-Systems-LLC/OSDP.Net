@@ -48,13 +48,13 @@ public sealed class PairingConfiguration
     /// Gets or sets an optional policy hook invoked with the peer certificate after trust-anchor
     /// validation. Return <c>false</c> to reject the peer.
     /// </summary>
-    public Func<C509Certificate, bool> ApprovePeer { get; set; }
+    public Func<PairingCertificate, bool> ApprovePeer { get; set; }
 
     /// <summary>
     /// Gets or sets an optional resolver that maps a 32-byte certificate thumbprint to a cached
     /// certificate, enabling by-reference credential presentation. Return null if unknown.
     /// </summary>
-    public Func<byte[], C509Certificate> ResolvePeerCertificate { get; set; }
+    public Func<byte[], PairingCertificate> ResolvePeerCertificate { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the peer certificate validity window is enforced.

@@ -11,7 +11,7 @@ namespace OSDP.Net.Pairing;
 /// Encoding and decoding both use <see cref="CborConformanceMode.Canonical"/>: the writer emits
 /// shortest-form, definite-length encodings and the reader rejects anything else, so a logical
 /// value has exactly one accepted byte representation. Determinism is required because
-/// certificate signatures, thumbprints and transcript hashes are computed over the encoded bytes.
+/// transcript hashes are computed over the encoded bytes.
 /// Every decoding failure surfaces as a <see cref="FormatException"/>.
 /// </remarks>
 internal static class PairingCbor
@@ -73,10 +73,4 @@ internal static class PairingCbor
     /// </summary>
     /// <exception cref="OverflowException">Thrown when the value exceeds <see cref="int.MaxValue"/>.</exception>
     internal static int ReadNonNegativeInt32(this CborReader reader) => checked((int)reader.ReadUInt32());
-
-    /// <summary>
-    /// Reads an unsigned integer that must fit in a <see cref="long"/>.
-    /// </summary>
-    /// <exception cref="OverflowException">Thrown when the value exceeds <see cref="long.MaxValue"/>.</exception>
-    internal static long ReadNonNegativeInt64(this CborReader reader) => checked((long)reader.ReadUInt64());
 }

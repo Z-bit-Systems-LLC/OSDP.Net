@@ -169,6 +169,21 @@ public class PairingSessionTest
     }
 
     [Test]
+    public void PdRejects_WhenMessage1UsesUnsupportedProtocolVersion()
+    {
+        var harness = CreateHarness();
+        var message1 = harness.Acu.CreateMessage1();
+        message1[2] = PairingMessages.ProtocolVersion + 1; // After the type tag and the CBOR array header
+
+        var ex = Assert.Throws<PairingException>(() => harness.Pd.ProcessMessage1(message1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Status, Is.EqualTo(PairingStatus.ProtocolError));
+            Assert.That(ex.Message, Does.Contain("protocol version"));
+        });
+    }
+
+    [Test]
     public void OutOfOrderCall_Throws()
     {
         var harness = CreateHarness();
