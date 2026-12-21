@@ -549,8 +549,6 @@ namespace OSDP.Net
         private async Task<ReturnReplyData<ManufacturerSpecific>> WaitForManufactureResponse(Guid connectionId, byte address,
             Model.CommandData.ManufacturerSpecific manufacturerSpecific, ushort maximumFragmentSize, CancellationToken cancellationToken)
         {
-            SetReceivingMultipartMessaging(connectionId, address, true);
-
             var manufactureCommandCode = manufacturerSpecific.Data.Skip(0).Take(1).ToArray();
             var manufactureCommandData = manufacturerSpecific.Data.Skip(1).ToArray();
             ushort totalSize = (ushort)manufactureCommandData.Length;
@@ -558,42 +556,35 @@ namespace OSDP.Net
             bool continueTransfer = true;
             IncomingMessage reply = null;
 
-            try
+            while (!cancellationToken.IsCancellationRequested && continueTransfer)
             {
-                while (!cancellationToken.IsCancellationRequested && continueTransfer)
-                {
-                    ushort fragmentSize = (ushort)Math.Min(maximumFragmentSize, totalSize - offset);
-                    reply = await SendCommand(connectionId, address, new Model.CommandData.ManufacturerSpecific(
-                            manufacturerSpecific.VendorCode, manufactureCommandCode.Concat(
-                                new MessageDataFragment(totalSize, offset, fragmentSize,
-                                        manufactureCommandData.Skip(offset).Take(fragmentSize).ToArray(), 
-                                        MessageDataFragmentFieldSize.FourBytes).BuildData()
-                                    .ToArray()).ToArray()), cancellationToken)
-                        .ConfigureAwait(false);
+                ushort fragmentSize = (ushort)Math.Min(maximumFragmentSize, totalSize - offset);
+                reply = await SendCommand(connectionId, address, new Model.CommandData.ManufacturerSpecific(
+                        manufacturerSpecific.VendorCode, manufactureCommandCode.Concat(
+                            new MessageDataFragment(totalSize, offset, fragmentSize,
+                                    manufactureCommandData.Skip(offset).Take(fragmentSize).ToArray(), 
+                                    MessageDataFragmentFieldSize.FourBytes).BuildData()
+                                .ToArray()).ToArray()), cancellationToken)
+                    .ConfigureAwait(false);
 
-                    if (reply.Type != (byte)ReplyType.Ack) break;
+                if (reply.Type != (byte)ReplyType.Ack) break;
 
-                    offset += maximumFragmentSize;
+                offset += maximumFragmentSize;
 
-                    // Determine if we should continue on successful status
-                    continueTransfer = offset < totalSize;
-                }
-
-                if (reply == null)
-                {
-                    throw new Exception("Command didn't return a valid reply");
-                }
-                
-                return new ReturnReplyData<ManufacturerSpecific>
-                {
-                    Ack = reply.Type == (byte)ReplyType.Ack,
-                    ReplyData = reply.Type == (byte)ReplyType.ManufactureSpecific ? ManufacturerSpecific.ParseData(reply.Payload) : null
-                };
+                // Determine if we should continue on successful status
+                continueTransfer = offset < totalSize;
             }
-            finally
+
+            if (reply == null)
             {
-                SetReceivingMultipartMessaging(connectionId, address, false);
+                throw new Exception("Command didn't return a valid reply");
             }
+            
+            return new ReturnReplyData<ManufacturerSpecific>
+            {
+                Ack = reply.Type == (byte)ReplyType.Ack,
+                ReplyData = reply.Type == (byte)ReplyType.ManufactureSpecific ? ManufacturerSpecific.ParseData(reply.Payload) : null
+            };
         }
 
         /// <summary>
@@ -1036,8 +1027,7 @@ namespace OSDP.Net
             }
 
             AuthenticationChallengeResponseReceived += Handler;
-            SetReceivingMultipartMessaging(connectionId, address, true);    
-            
+
             ushort totalSize = (ushort)requestData.Count;
             ushort offset = 0;
             bool continueTransfer = true;
@@ -1059,6 +1049,10 @@ namespace OSDP.Net
                     // Determine if we should continue on successful status
                     continueTransfer = offset < totalSize;
                 }
+
+                // The PD has nothing to return until it has the whole challenge, so polling quickly any
+                // earlier would only put a needless poll between the fragments.
+                SetReceivingMultipartMessaging(connectionId, address, true);
 
                 DateTime endTime = DateTime.UtcNow + timeout;
                 

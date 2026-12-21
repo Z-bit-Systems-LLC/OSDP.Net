@@ -138,6 +138,21 @@ foreach (var address in devices)
 }
 ```
 
+### Simulating Several PDs on One Connection
+A `Device` is a Peripheral Device that answers an ACU. Several of them can share one serial port, as PDs share
+an RS-485 bus, which suits a test bench for an ACU. Wrap the port's listener in a `SharedConnectionListener`
+and start each device with its own listener from it:
+```c#
+using var line = new SharedConnectionListener(new SerialPortConnectionListener("COM3", 9600));
+
+foreach (var reader in readers) // Devices, each with its own address
+{
+    await reader.StartListening(line.CreateDeviceListener());
+}
+```
+See the [API Usage Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/api-usage-guide.md#several-pds-on-one-connection)
+for what changes when PDs share a line.
+
 ### Error Handling
 ```c#
 try
@@ -171,7 +186,7 @@ It simply requires the installation of a new NuGet package. The code needs to be
 
 ## Test Console
 
-**Current Version 5.3.2 released December 11th, 2026**
+**Current Version 5.3.3 released December 20th, 2026**
 
 There are compiled versions of the test console applications (ACU Console and PD Console) for all the major platforms available for download. 
 They have all the required assemblies included to run as a self-contained executable. 
@@ -233,6 +248,7 @@ panel.AddDevice(connectionId, address, true, true, result.Scbk, SecureChannelVer
 
 ## Documentation
 
+- [API Usage Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/api-usage-guide.md)
 - [OSDP 3 Implementation Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/osdp3-overview.md) — Language-agnostic reference for implementing the OSDP 3 secure channel
 - [Asymmetric Pairing Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/pairing-overview.md) — Post-quantum out-of-band SCBK establishment (experimental)
 - [PowerShell Support](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/powershell.md)

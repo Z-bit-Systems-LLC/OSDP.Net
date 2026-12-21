@@ -22,6 +22,7 @@
 [CLASS] OSDP.Net.Connections.OsdpConnectionListener
 [CLASS] OSDP.Net.Connections.SerialPortOsdpConnection
 [CLASS] OSDP.Net.Connections.SerialPortConnectionListener
+[CLASS] OSDP.Net.Connections.SharedConnectionListener
 [CLASS] OSDP.Net.Connections.TcpClientOsdpConnection
 [CLASS] OSDP.Net.Connections.TcpServerOsdpConnection
 [CLASS] OSDP.Net.Connections.TcpConnectionListener

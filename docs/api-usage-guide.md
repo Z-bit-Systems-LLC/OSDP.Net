@@ -227,6 +227,44 @@ The ACU must know how large a message the PD can receive, so advertise
 `CapabilityFunction.ReceiveBufferSize` in the PD's capabilities. Its compliance and "number of" bytes
 are the LSB and MSB of the byte count (OSDP v2.2.2 Annex B.11), so 1024 bytes is `(0x00, 0x04)`.
 
+### Several PDs on One Connection
+
+PDs on an RS-485 bus share one line. To run several `Device` instances on one serial port or TCP
+listener, wrap its listener in a `SharedConnectionListener` and give each device its own listener
+from `CreateDeviceListener()`:
+
+```csharp
+// MyReader derives from Device and passes its configuration to the base constructor
+DeviceConfiguration ReaderConfiguration(byte address) =>
+    new(new ClientIdentification([0x12, 0x34, 0x56], address)) { Address = address };
+
+using var line = new SharedConnectionListener(new SerialPortConnectionListener("COM3", 9600));
+
+var readerOne = new MyReader(ReaderConfiguration(1));
+var readerTwo = new MyReader(ReaderConfiguration(2));
+
+await readerOne.StartListening(line.CreateDeviceListener());
+await readerTwo.StartListening(line.CreateDeviceListener());
+```
+
+Each device reads its own copy of every byte on the line and ignores frames sent to other addresses,
+as a PD on a real bus does. Each keeps its own secure channel, so each device can have its own key.
+
+- Give every device its own address.
+- The serial port opens when the first device starts listening and closes after the last one
+  stops. One device can stop and start again without disturbing the others.
+- A device whose read loop ends on an error, such as a frame that stops partway, rejoins the line a
+  second later, as a serial listener reopens its port.
+- `SharedConnectionListener` owns the listener passed to it and disposes it.
+- While more than one device shares the line, none of them answers the broadcast address 0x7F,
+  which assumes a single PD (OSDP v2.2.2 subclause 5.4). `ControlPanel.DiscoverDevice` finds a
+  connection through that address, so it can't discover a line with several PDs. Add each device to
+  the ACU by its address instead.
+- The line runs at one baud rate. If a device accepts `osdp_COMSET`, its `HandleCommunicationSet`
+  override should reply with the baud rate the line already runs at. It should also keep the device's
+  current address when another device already has the requested one. A PD that can't comply replies
+  with the values it will use (OSDP v2.2.2 subclause 6.13).
+
 ## Connection Types
 
 ### Serial Connections
@@ -237,6 +275,10 @@ var serialConnection = new SerialPortOsdpConnection("COM1", 9600);
 
 // Serial listener (PD accepting connections from ACU)
 var serialListener = new SerialPortConnectionListener("COM1", 9600);
+
+// Shared listener (several PDs on one serial port, see "Several PDs on One Connection")
+var sharedListener = new SharedConnectionListener(new SerialPortConnectionListener("COM1", 9600));
+await myDevice.StartListening(sharedListener.CreateDeviceListener());
 ```
 
 ### TCP Connections
@@ -395,6 +437,17 @@ if (!controlPanel.IsOnline(connectionId, deviceAddress))
     // Handle offline device
 }
 ```
+
+A PD is offline once it has gone 8 seconds without a valid reply (OSDP v2.2.2 subclause 5.7), and
+`ConnectionStatusChanged` is raised then. While polling, the ACU sends fewer commands to a PD that
+stops answering, so that a missing PD takes less of the bus:
+
+1. A command that gets no reply is tried 3 times at the poll rate: the first send and two resends.
+2. After that, the PD is sent one command a second until it goes offline.
+3. Once it is offline, it is sent one command every 5 seconds.
+
+Any reply from the PD ends the slowdown. A command that you send to a PD that is not answering waits
+for the PD's next turn, which can be up to 5 seconds away.
 
 ## Logging and Tracing
 

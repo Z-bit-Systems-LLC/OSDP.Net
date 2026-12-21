@@ -100,40 +100,68 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
     /// <summary>
     /// Reads the next command from the ACU, handling OSDP 3 handshake messages internally.
     /// </summary>
+    /// <remarks>
+    /// Skipped frames loop round rather than nest a call, as in <see cref="PdMessageSecureChannel"/>. A PD
+    /// sharing a line reads every frame for the other PDs on it.
+    /// </remarks>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The next user command, or null on timeout.</returns>
     public async Task<IncomingMessage> ReadNextCommand(CancellationToken cancellationToken = default)
     {
-        var commandBuffer = new Collection<byte>();
-
-        if (!await Bus.WaitForStartOfMessage(_connection, commandBuffer, TimeSpan.FromSeconds(8),
-                cancellationToken).ConfigureAwait(false))
+        while (true)
         {
-            return null;
+            var commandBuffer = new Collection<byte>();
+
+            if (!await Bus.WaitForStartOfMessage(_connection, commandBuffer, TimeSpan.FromSeconds(8),
+                    cancellationToken).ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            if (!await Bus.WaitForMessageLength(_connection, commandBuffer, cancellationToken).ConfigureAwait(false))
+            {
+                throw new TimeoutException("Timeout waiting for command message length");
+            }
+
+            ushort messageLength = Bus.ExtractMessageLength(commandBuffer);
+
+            // A length too short to hold a header and check character can only come from line noise, so
+            // resynchronize on the next SOM (OSDP v2.2.2 subclause 5.8)
+            if (messageLength < IncomingMessage.MinimumMessageLength)
+            {
+                Logger?.LogDebug("Discarded a frame with a length of {Length}", messageLength);
+                continue;
+            }
+
+            if (!await Bus.WaitForRestOfMessage(_connection, commandBuffer, messageLength, cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                throw new TimeoutException("Timeout waiting for command of reply message");
+            }
+
+            var rawCommand = commandBuffer.ToArray();
+
+            // Checked before parsing, because parsing decrypts the frame and one encrypted for another PD
+            // fails to authenticate with this PD's session key
+            if (!PdMessageSecureChannel.IsAddressedTo(Address, rawCommand[1], _connection))
+            {
+                continue;
+            }
+
+            var command = new IncomingMessage(rawCommand.AsSpan(), this);
+
+            if (command.Type != (byte)CommandType.Poll)
+            {
+                Logger?.LogInformation("Received Command: {CommandType}",
+                    Enum.GetName(typeof(CommandType), command.Type));
+                Logger?.LogDebug("Incoming: {Data}", BitConverter.ToString(rawCommand));
+            }
+
+            if (!await HandleCommand(command).ConfigureAwait(false))
+            {
+                return command;
+            }
         }
-
-        if (!await Bus.WaitForMessageLength(_connection, commandBuffer, cancellationToken).ConfigureAwait(false))
-        {
-            throw new TimeoutException("Timeout waiting for command message length");
-        }
-
-        if (!await Bus.WaitForRestOfMessage(_connection, commandBuffer, Bus.ExtractMessageLength(commandBuffer),
-                cancellationToken).ConfigureAwait(false))
-        {
-            throw new TimeoutException("Timeout waiting for command of reply message");
-        }
-
-        var command = new IncomingMessage(commandBuffer.ToArray().AsSpan(), this);
-
-        if (command.Type != (byte)CommandType.Poll)
-        {
-            Logger?.LogInformation("Received Command: {CommandType}",
-                Enum.GetName(typeof(CommandType), command.Type));
-            Logger?.LogDebug("Incoming: {Data}", BitConverter.ToString(commandBuffer.ToArray()));
-        }
-
-        var commandHandled = await HandleCommand(command);
-        return commandHandled ? await ReadNextCommand(cancellationToken) : command;
     }
 
     /// <summary>
@@ -162,8 +190,6 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
 
     private async Task<bool> HandleCommand(IncomingMessage command)
     {
-        if (command.Address != Address && command.Address != ControlPanel.ConfigurationAddress) return true;
-
         var reply = (command.IsValidMac, (CommandType)command.Type) switch
         {
             (false, _) => HandleInvalidMac(),

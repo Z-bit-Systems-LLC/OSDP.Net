@@ -18,7 +18,8 @@ namespace OSDP.Net.Tests.Utilities;
 /// A connection to a fake PD that answers each clear-text command the ACU sends with the reply that a
 /// script picks, and records the commands it receives. When the script returns null, the PD does not answer.
 /// </summary>
-internal sealed class ScriptedPdConnection(Func<IncomingMessage, ScriptedReply> script) : IOsdpConnection
+internal sealed class ScriptedPdConnection(Func<IncomingMessage, ScriptedReply> script, int baudRate = 9600)
+    : IOsdpConnection
 {
     private readonly Pipe _replyPipe = new();
 
@@ -28,7 +29,7 @@ internal sealed class ScriptedPdConnection(Func<IncomingMessage, ScriptedReply> 
     public ConcurrentQueue<IncomingMessage> Commands { get; } = new();
 
     public bool IsOpen => true;
-    public int BaudRate => 9600;
+    public int BaudRate => baudRate;
     public TimeSpan ReplyTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
     public Task Open() => Task.CompletedTask;

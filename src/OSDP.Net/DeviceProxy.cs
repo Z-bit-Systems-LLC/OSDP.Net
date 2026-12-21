@@ -12,7 +12,7 @@ namespace OSDP.Net;
 
 internal class DeviceProxy : IComparable<DeviceProxy>
 {
-    private const int RetryAmount = 2;
+    internal const int RetryAmount = 2;
     private const int BusyRetryAmount = 20;
 
     private readonly bool _useSecureChannel;
@@ -107,6 +107,11 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     /// </summary>
     internal DateTime SkipConnectBackoffUntil { get; set; } = DateTime.MinValue;
 
+    /// <summary>
+    /// Sends the PD fewer commands while it is not answering them.
+    /// </summary>
+    internal NoReplyBackoff NoReplyBackoff { get; private set; } = new();
+
     internal bool IsSendingMultiMessageNoSecureChannel { get; set; }
         
     internal bool IsReceivingMultipartMessage { get; set; }
@@ -136,6 +141,14 @@ internal class DeviceProxy : IComparable<DeviceProxy>
             ? replaced._sentCommand
             : new QueuedCommand(interruptedCommand, CancellationToken.None);
     }
+
+    /// <summary>
+    /// Keeps on sending fewer commands to a PD that is not answering when the connection is reset, since a
+    /// reset does not make it answer again. The backoff is shared rather than copied, so that the outcome of
+    /// a command sent through the replaced proxy is kept too. Call this before the proxy is put on the bus.
+    /// </summary>
+    /// <param name="replaced">The proxy that this one replaces.</param>
+    internal void TakeOverNoReplyBackoff(DeviceProxy replaced) => NoReplyBackoff = replaced.NoReplyBackoff;
     
     /// <inheritdoc />
     public int CompareTo(DeviceProxy other)
