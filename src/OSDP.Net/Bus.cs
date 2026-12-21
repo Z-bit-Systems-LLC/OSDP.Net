@@ -285,7 +285,8 @@ namespace OSDP.Net
                            !_configuredDevices.Any(device2 => device2.IsReceivingMultipartMessage) &&
                            !cancellationToken.IsCancellationRequested)
                     {
-                        await Delay(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
+                        // Wakes as soon as a command is queued instead of sleeping through it
+                        await WaitForCommand(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
                     }
 
                     lastMessageSentTime = DateTime.UtcNow;

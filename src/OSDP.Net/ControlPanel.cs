@@ -1164,7 +1164,6 @@ namespace OSDP.Net
             }
 
             PairDataReplyReceived += Handler;
-            SetReceivingMultipartMessaging(connectionId, address, true);
 
             var totalSize = (ushort)outboundMessage.Length;
             ushort offset = 0;
@@ -1193,6 +1192,10 @@ namespace OSDP.Net
                     offset += fragmentSize;
                     onSendProgress?.Invoke((double)offset / totalSize);
                 }
+
+                // The PD has nothing to return until it has the whole message, so polling quickly any
+                // earlier would only put a needless poll between the fragments.
+                SetReceivingMultipartMessaging(connectionId, address, true);
 
                 var endTime = DateTime.UtcNow + timeout;
                 while (DateTime.UtcNow <= endTime)

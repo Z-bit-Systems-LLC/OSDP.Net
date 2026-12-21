@@ -1,13 +1,16 @@
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using NUnit.Framework;
+using OSDP.Net.Messages;
 using OSDP.Net.Messages.SecureChannel;
 using OSDP.Net.Model;
 using OSDP.Net.Pairing;
 using OSDP.Net.Tests.Utilities;
+using OSDP.Net.Tracing;
 
 namespace OSDP.Net.Tests.IntegrationTests;
 
@@ -187,6 +190,35 @@ public class PairingIntegrationTests
     }
 
     [Test]
+    public async Task Pairing_SendsFragmentsWithoutPollsInBetween()
+    {
+        var demoCa = CertificateAuthority.Demo();
+        var commands = new ConcurrentQueue<byte>();
+        await using var harness = await Harness.StartCleartextPairingDevice(_loggerFactory,
+            BuildPdConfig(demoCa, _ => true), entry =>
+            {
+                // SOM, address, two length bytes and control come before the command code.
+                if (entry.Direction == TraceDirection.Output) commands.Enqueue(entry.Data[5]);
+            });
+
+        await harness.Panel.PairDevice(harness.ConnectionId, harness.Address, BuildAcuConfig(demoCa),
+            timeout: TimeSpan.FromSeconds(20));
+
+        var sent = commands.ToArray();
+        var fragments = sent.Count(code => code == (byte)CommandType.Pair);
+        var pollsAfterFragment = sent.Zip(sent.Skip(1)).Count(pair =>
+            pair.First == (byte)CommandType.Pair && pair.Second == (byte)CommandType.Poll);
+
+        // One poll follows the last fragment of each message. The margin allows for regular polls that
+        // come due when the machine is busy; the regression this guards against is one per fragment.
+        Assert.Multiple(() =>
+        {
+            Assert.That(fragments, Is.GreaterThan(50));
+            Assert.That(pollsAfterFragment, Is.LessThan(fragments / 4));
+        });
+    }
+
+    [Test]
     public async Task Pairing_WhenDeviceNotConfiguredForPairing_IsRejected()
     {
         // Opt-in regression: a symmetric-only device (Pairing == null) must NAK the pairing command.
@@ -256,7 +288,7 @@ public class PairingIntegrationTests
         internal byte Address { get; private set; }
 
         internal static Task<Harness> StartCleartextPairingDevice(ILoggerFactory loggerFactory,
-            PairingConfiguration pairingConfig)
+            PairingConfiguration pairingConfig, Action<TraceEntry> tracer = null)
         {
             var config = new DeviceConfiguration(new ClientIdentification([0x01, 0x02, 0x03], 12345))
             {
@@ -269,7 +301,7 @@ public class PairingIntegrationTests
                 Pairing = pairingConfig
             };
             return Start(loggerFactory, config, useSecureChannel: false, securityKey: null,
-                SecureChannelVersion.OSDP2);
+                SecureChannelVersion.OSDP2, tracer);
         }
 
         internal static Task<Harness> StartOSDP3Device(ILoggerFactory loggerFactory, byte[] scbk)
@@ -285,7 +317,8 @@ public class PairingIntegrationTests
         }
 
         private static async Task<Harness> Start(ILoggerFactory loggerFactory, DeviceConfiguration config,
-            bool useSecureChannel, byte[] securityKey, SecureChannelVersion version)
+            bool useSecureChannel, byte[] securityKey, SecureChannelVersion version,
+            Action<TraceEntry> tracer = null)
         {
             var harness = new Harness { Address = config.Address };
             (harness._acuConnection, harness._deviceConnection) = LoopbackOsdpConnection.CreatePair();
@@ -296,7 +329,8 @@ public class PairingIntegrationTests
 
             harness.Panel = new ControlPanel(loggerFactory);
             var online = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            harness.ConnectionId = harness.Panel.StartConnection(harness._acuConnection);
+            harness.ConnectionId = harness.Panel.StartConnection(harness._acuConnection,
+                Bus.DefaultPollInterval, tracer ?? (_ => { }));
             harness.Panel.ConnectionStatusChanged += (_, e) =>
             {
                 if (e.ConnectionId == harness.ConnectionId && e.IsConnected)

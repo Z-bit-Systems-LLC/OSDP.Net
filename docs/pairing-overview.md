@@ -230,7 +230,7 @@ session (retry-friendly); a 30-second inactivity timeout discards a stalled sess
 
 Approximate sizes: message 1 ≈ 5.2 KB, message 2 ≈ 7.6 KB, message 3 ≈ 2.5 KB, result ≈ 60 B. On
 TCP/loopback the full exchange completes in under two seconds. Measured over RS-485, it takes about
-5 seconds at 115200 baud and 25 seconds at 9600 baud.
+4 seconds at 115200 baud and 25 seconds at 9600 baud.
 
 ## 8. Failure Handling
 
