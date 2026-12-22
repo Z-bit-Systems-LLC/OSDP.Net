@@ -106,6 +106,7 @@ See [Lost and Damaged Messages](osdp3-overview.md#lost-and-damaged-messages).
 | ACU starts a new session after giving up on an unanswered command | D.6 | `ReplyThatNeverArrives_LeadsToNewSessionForNextCommand` | Pass |
 | PD ends the session for a command that is damaged, out of sequence or does not authenticate | D.6 | `DamagedCommand_EndsSession`, `CommandOutOfSequence_EndsSession`, `CommandEncryptedWithAnotherCounterValue_EndsSession` | Pass |
 | Command that stops partway is received again in the same session | 5.8 | `CommandThatStopsPartway_IsReadWhenRepeatedInSameSession` | Pass |
+| Unencrypted messages with a copied tag, and an unencrypted reply to osdp_KEYSET, are not accepted | - | `ForgedAckWithTagOfLastFrame_IsNotTakenForTheReply`, `ForgedCommandWithTagOfLastFrame_EndsSession`, `ForgedPlainTextAckToKeySet_IsNotTakenForTheReply` | Pass |
 
 ### Section 5.5 - Timing (REPLY_DELAY)
 

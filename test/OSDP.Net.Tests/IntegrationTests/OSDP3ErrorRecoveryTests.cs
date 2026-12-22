@@ -185,6 +185,48 @@ public class OSDP3ErrorRecoveryTests
         line.AssertNoNonceIsUsedTwice();
     }
 
+    [TestCase((byte)SecurityBlockType.ReplyMessageWithNoDataSecurityOSDP3)]
+    [TestCase((byte)SecurityBlockType.ReplyMessageWithNoDataSecurity)]
+    [CancelAfter(20000)]
+    public async Task ForgedAckWithTagOfLastFrame_IsNotTakenForTheReply(byte securityBlockType)
+    {
+        // Such an osdp_ACK is not encrypted and has a 4-byte MAC. The last tag can be read off the line.
+        await using var line = await Line.Start(replyFate: First(1, IsReplyToOutputControl, FrameFate.Forged));
+        line.Forge = (reply, command) =>
+        [
+            Message.StartOfMessage, reply[1], 14, 0, reply[4],
+            0x02, securityBlockType, (byte)ReplyType.Ack, .. command[^18..^14], 0, 0
+        ];
+
+        var forged = line.OutputControl(TurnOffOutput);
+        await line.WaitUntil(() => line.SessionsStarted == 2);
+
+        Assert.That(await line.Panel.ReaderBuzzerControl(line.ConnectionId, DeviceAddress, Beep), Is.True);
+        Assert.That(forged.IsCompletedSuccessfully, Is.False);
+        line.AssertNoNonceIsUsedTwice();
+    }
+
+    [Test]
+    [CancelAfter(20000)]
+    public async Task ForgedPlainTextAckToKeySet_IsNotTakenForTheReply()
+    {
+        // The PD turns the key down, so it goes on with the one it has
+        await using var line = await Line.Start();
+        var device = line.Device;
+        line.ReplyFate = First(1, _ => device.KeySetCount == 1, FrameFate.Forged);
+        line.Forge = (reply, _) =>
+            [Message.StartOfMessage, reply[1], 8, 0, (byte)(reply[4] & 0x07), (byte)ReplyType.Ack, 0, 0];
+
+        var forged = line.Panel.EncryptionKeySet(line.ConnectionId, DeviceAddress,
+            new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKeyAes256, new byte[32]));
+        await line.WaitUntil(() => line.SessionsStarted == 2 || forged.IsCompleted);
+
+        Assert.That(device.KeySetCount, Is.EqualTo(1));
+        Assert.That(forged.IsCompletedSuccessfully, Is.False);
+        Assert.That(await line.Panel.ReaderBuzzerControl(line.ConnectionId, DeviceAddress, Beep), Is.True);
+        line.AssertNoNonceIsUsedTwice();
+    }
+
     [TestCase((byte)SecurityBlockType.SecureConnectionSequenceStep2OSDP3)]
     [TestCase((byte)SecurityBlockType.SecureConnectionSequenceStep4OSDP3)]
     [CancelAfter(20000)]
@@ -294,7 +336,8 @@ public class OSDP3ErrorRecoveryTests
             ReplyFate = replyFate;
             _acuConnection = new FaultyConnection(acuConnection, commandFate, Frames);
             _listener = new SingleConnectionListener(
-                new FaultyConnection(deviceConnection, frame => ReplyFate(frame), Frames));
+                new FaultyConnection(deviceConnection, frame => ReplyFate(frame), Frames,
+                    reply => Forge(reply, Frames.Last(frame => !IsReply(frame)))));
         }
 
         public RecordingDevice Device { get; } = new(new DeviceConfiguration(
@@ -310,6 +353,11 @@ public class OSDP3ErrorRecoveryTests
         /// Picks what happens to each frame that the PD sends.
         /// </summary>
         public Func<byte[], FrameFate> ReplyFate { get; set; }
+
+        /// <summary>
+        /// Makes a reply to put in the place of the one from the PD, given that one and the command.
+        /// </summary>
+        public Func<byte[], byte[], byte[]> Forge { get; set; } = (reply, _) => reply;
 
         public ControlPanel Panel { get; } = new();
 
@@ -446,6 +494,8 @@ public class OSDP3ErrorRecoveryTests
 
         public int OutputControlCount => _outputControlCount;
 
+        public int KeySetCount { get; private set; }
+
         /// <summary>
         /// How many osdp_OUT commands to answer with osdp_BUSY before accepting one.
         /// </summary>
@@ -455,6 +505,12 @@ public class OSDP3ErrorRecoveryTests
         {
             Interlocked.Increment(ref _outputControlCount);
             return BusyReplies-- > 0 ? new Busy() : new OutputStatus([false]);
+        }
+
+        protected override PayloadData HandleKeySettings(EncryptionKeyConfiguration commandPayload)
+        {
+            KeySetCount++;
+            return new Nak(ErrorCode.UnableToProcessCommand);
         }
 
         protected override PayloadData HandleBuzzerControl(ReaderBuzzerControl commandPayload) => new Ack();

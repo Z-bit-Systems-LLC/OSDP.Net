@@ -412,6 +412,10 @@ them again.
 - A command that stops partway: drop it and look for the next start of message (OSDP v2.2.2 subclause 5.8).
   The ACU sends it again.
 
+**Both:** in a session, accept only SCS_27 and SCS_28 as secure messages. OSDP.Net does not send SCS_25 or
+SCS_26 and treats a message with either as one that fails authentication. The ACU also turns down an
+unencrypted osdp_ACK to osdp_KEYSET, which it accepts from an OSDP 2 PD.
+
 The counter only moves when a message is encrypted, or decrypted successfully.
 
 ## 9. Constants Reference

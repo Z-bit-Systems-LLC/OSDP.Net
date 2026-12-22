@@ -103,6 +103,23 @@ public class OSDP3PdPacketValidationTest
         await AssertEndsSession(pd, command, ErrorCode.CommunicationSecurityNotMet);
     }
 
+    [TestCase((byte)SecurityBlockType.CommandMessageWithNoDataSecurityOSDP3)]
+    [TestCase((byte)SecurityBlockType.CommandMessageWithNoDataSecurity)]
+    public async Task ForgedCommandWithTagOfLastFrame_EndsSession(byte securityBlockType)
+    {
+        // Such a command is not encrypted and has a 4-byte MAC. The last tag can be read off the line.
+        await using var pd = await PdUnderTest.StartInSession();
+        var lastReply = await pd.Send(pd.Encrypt(2, Poll));
+        byte[] command =
+        [
+            Message.StartOfMessage, DeviceAddress, 14, 0, new Control(3, true, true).ControlByte,
+            0x02, securityBlockType, (byte)CommandType.LocalStatus, .. lastReply[^18..^14], 0, 0
+        ];
+        Message.AddCrc(command);
+
+        await AssertEndsSession(pd, command, ErrorCode.CommunicationSecurityNotMet);
+    }
+
     private static async Task AssertEndsSession(PdUnderTest pd, byte[] command, ErrorCode errorCode)
     {
         var reply = new IncomingMessage(await pd.Send(command), new ACUMessageSecureChannel());

@@ -367,10 +367,12 @@ namespace OSDP.Net
 
                         // Prevent plain text message replies when secure channel has been established
                         // The busy and Nak reply types are a special case which is allowed to be sent as insecure message on a secure channel
-                        // Workaround for KeySet command sending back a clear text Ack
+                        // Workaround for KeySet command sending back a clear text Ack. Not in OSDP 3, where anyone on
+                        // the line could send that Ack to have the ACU change to a key that the PD does not have.
                         if (!IsLostReply(reply, device) &&
                             reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
-                            device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage && commandMessage.Code != (byte)CommandType.KeySet)
+                            device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage &&
+                            (commandMessage.Code != (byte)CommandType.KeySet || device.MessageSecureChannel.IsOSDP3))
                         {
                             _logger?.LogWarning(
                                 "A plain text message was received when the secure channel had been established");

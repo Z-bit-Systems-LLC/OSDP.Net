@@ -114,7 +114,9 @@ namespace OSDP.Net.Messages
                 // The check characters are verified before the MAC, and both before the payload is decrypted
                 if (IsSecureMessage)
                 {
-                    if (channel.IsSecurityEstablished && IsDataCorrect)
+                    // An OSDP 3 session only has encrypted messages, which are handled above. Any other has no
+                    // tag that can be checked, so it could be from anyone on the line.
+                    if (channel.IsSecurityEstablished && IsDataCorrect && !channel.IsOSDP3)
                     {
                         var mac = channel.GenerateMac(data.Slice(0, messageLength).ToArray(), true);
                         IsValidMac = !IsSecureMessage || mac.Slice(0, MacSize).SequenceEqual(Mac?.ToArray());

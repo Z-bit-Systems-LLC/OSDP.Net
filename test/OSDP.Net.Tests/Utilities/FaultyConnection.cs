@@ -16,10 +16,13 @@ namespace OSDP.Net.Tests.Utilities;
 /// <param name="pickFate">Picks what happens to a frame, which starts at its start of message byte.</param>
 /// <param name="frames">Records the frames as they were written, before anything happens to them. Both ends
 /// of a line can share it to record the frames in the order they were sent.</param>
+/// <param name="forge">Makes the frame, without its CRC filled in, that takes the place of one whose fate is
+/// <see cref="FrameFate.Forged"/>.</param>
 internal sealed class FaultyConnection(
     IOsdpConnection inner,
     Func<byte[], FrameFate> pickFate,
-    ConcurrentQueue<byte[]> frames) : IOsdpConnection
+    ConcurrentQueue<byte[]> frames,
+    Func<byte[], byte[]> forge = null) : IOsdpConnection
 {
     private const int MarkByteLength = 1;
 
@@ -54,6 +57,10 @@ internal sealed class FaultyConnection(
                 frame[^3] ^= 0x01;
                 Message.AddCrc(frame);
                 break;
+            case FrameFate.Forged:
+                frame = forge(frame);
+                Message.AddCrc(frame);
+                break;
         }
 
         return inner.WriteAsync([.. buffer.Take(MarkByteLength), .. frame]);
@@ -80,5 +87,10 @@ public enum FrameFate
     /// <summary>
     /// The frame arrives changed but with a CRC to match, so only its authentication tag shows the change.
     /// </summary>
-    Tampered
+    Tampered,
+
+    /// <summary>
+    /// Another frame, from someone who does not have the key, arrives in its place.
+    /// </summary>
+    Forged
 }
