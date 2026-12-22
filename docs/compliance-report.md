@@ -96,6 +96,13 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | Command repeated after osdp_BUSY is processed | 5.4, 7.19 | `CommandRepeatedAfterBusy_IsProcessed` | Pass |
 | Broadcast address shares the PD's sequence | Table 1, ADDR | `CommandToBroadcastAddress_TakesNextNumberInSameSequence` | Pass |
 
+### Section 7.1 - Damaged Replies (ACU)
+
+| Requirement | Spec Section | Test(s) | Status |
+|:------------|:-------------|:--------|:------:|
+| Command is sent again on the same SQN when its reply has a bad CRC | 7.1 | `AcuResendsCommandWithSameSequence_WhenReplyIsDamaged`, `DamagedReply_IsSentAgainInSameSession` | Pass |
+| Number of retries is limited | 5.8 | `AcuStopsResending_WhenEveryReplyIsDamaged` | Pass |
+
 ### Section 5.5 - Timing (REPLY_DELAY)
 
 | Requirement | Spec Limit | Tolerance | Test(s) | Status |

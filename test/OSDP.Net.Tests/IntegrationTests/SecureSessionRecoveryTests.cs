@@ -1,0 +1,138 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using NUnit.Framework;
+using OSDP.Net.Messages;
+using OSDP.Net.Model;
+using OSDP.Net.Model.CommandData;
+using OSDP.Net.Model.ReplyData;
+using OSDP.Net.Tests.Utilities;
+
+namespace OSDP.Net.Tests.IntegrationTests;
+
+/// <summary>
+/// An ACU and a PD that get past a damaged reply in a secure channel session.
+/// </summary>
+[Category("Integration")]
+public class SecureSessionRecoveryTests
+{
+    private const byte DeviceAddress = 0;
+
+    private static readonly OutputControls TurnOffOutput =
+        new([new OutputControl(0, OutputControlCode.PermanentStateOffAbortTimedOperation, 0)]);
+
+    /// <summary>
+    /// The ACU asks for a damaged reply again on the same SQN (OSDP v2.2.2 subclause 7.1). It can't go by any
+    /// field of the reply, so it must not take one that reads as a reset or as unencrypted for either.
+    /// </summary>
+    [TestCase(0x00, TestName = "DamagedReply_IsSentAgainInSameSession(CRC)")]
+    [TestCase(0x03, TestName = "DamagedReply_IsSentAgainInSameSession(reads as SQN zero)")]
+    [TestCase(0x08, TestName = "DamagedReply_IsSentAgainInSameSession(reads as unencrypted)")]
+    [CancelAfter(20000)]
+    public async Task DamagedReply_IsSentAgainInSameSession(byte controlBitsToClear)
+    {
+        int challenges = 0;
+        int outputReplies = 0;
+        await using var line = new Line(
+            (code, _) =>
+            {
+                if (code == (byte)CommandType.SessionChallenge) challenges++;
+            },
+            (code, reply) =>
+            {
+                if (code != (byte)ReplyType.OutputStatusReport || outputReplies++ > 0) return;
+
+                reply[AlteringConnection.ControlByteIndex] &= (byte)~controlBitsToClear;
+                reply[^1] ^= 0x01;
+            });
+        await line.WaitForSecureChannel();
+
+        var result = await line.Panel.OutputControl(line.ConnectionId, DeviceAddress, TurnOffOutput);
+
+        Assert.That(result.ReplyData.OutputStatuses, Is.EqualTo(new[] { false }));
+        Assert.That(outputReplies, Is.EqualTo(2), "The PD sends its reply again");
+        Assert.That(line.Device.OutputControlCount, Is.EqualTo(1), "The PD acts on the command once");
+        Assert.That(challenges, Is.EqualTo(1), "The session goes on");
+    }
+
+    /// <summary>
+    /// An ACU connected to a PD that requires a secure channel.
+    /// </summary>
+    private sealed class Line : IAsyncDisposable
+    {
+        private readonly ILoggerFactory _loggerFactory = LoggerFactory.Create(builder => builder
+            .AddFilter("OSDP.Net", LogLevel.Debug)
+            .SetMinimumLevel(LogLevel.Debug)
+            .AddConsole());
+
+        private readonly TaskCompletionSource<bool> _secureChannelEstablished =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly AlteringConnection _acuEnd;
+        private readonly SingleConnectionListener _listener;
+
+        public Line(Action<byte, byte[]> alterCommand, Action<byte, byte[]> alterReply)
+        {
+            var (acuConnection, deviceConnection) = LoopbackOsdpConnection.CreatePair();
+            _acuEnd = new AlteringConnection(acuConnection, alterCommand);
+            _listener = new SingleConnectionListener(new AlteringConnection(deviceConnection, alterReply));
+
+            Device = new OutputDevice(new DeviceConfiguration(new ClientIdentification([0x01, 0x02, 0x03], 12345))
+            {
+                Address = DeviceAddress,
+                RequireSecurity = true,
+                SecurityKey = IntegrationConsts.NonDefaultSCBK
+            }, _loggerFactory);
+
+            Panel = new ControlPanel(_loggerFactory);
+            Panel.ConnectionStatusChanged += (_, e) =>
+            {
+                if (e.IsConnected && e.IsSecureChannelEstablished) _secureChannelEstablished.TrySetResult(true);
+            };
+        }
+
+        public ControlPanel Panel { get; }
+
+        public OutputDevice Device { get; }
+
+        public Guid ConnectionId { get; private set; }
+
+        public async Task WaitForSecureChannel()
+        {
+            await Device.StartListening(_listener);
+            ConnectionId = Panel.StartConnection(_acuEnd);
+            Panel.AddDevice(ConnectionId, DeviceAddress, true, true, IntegrationConsts.NonDefaultSCBK);
+
+            var completed = await Task.WhenAny(_secureChannelEstablished.Task, Task.Delay(8000));
+            Assert.That(completed, Is.SameAs(_secureChannelEstablished.Task), "Secure channel should be set up");
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Panel.Shutdown();
+            await Device.StopListening();
+            Device.Dispose();
+            _listener.Dispose();
+            _acuEnd.Dispose();
+            _loggerFactory.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// A PD that answers osdp_OUT with osdp_OSTATR, which tells its reply apart from the osdp_ACK to a poll.
+    /// </summary>
+    private sealed class OutputDevice(DeviceConfiguration config, ILoggerFactory loggerFactory)
+        : TestDevice(config, loggerFactory)
+    {
+        private int _outputControlCount;
+
+        public int OutputControlCount => _outputControlCount;
+
+        protected override PayloadData HandleOutputControl(OutputControls commandPayload)
+        {
+            Interlocked.Increment(ref _outputControlCount);
+            return new OutputStatus([false]);
+        }
+    }
+}

@@ -327,7 +327,8 @@ namespace OSDP.Net
                         // Prevent plain text message replies when secure channel has been established
                         // The busy and Nak reply types are a special case which is allowed to be sent as insecure message on a secure channel
                         // Workaround for KeySet command sending back a clear text Ack
-                        if (reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
+                        if (reply.IsValidReply &&
+                            reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
                             device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage && commandMessage.Code != (byte)CommandType.KeySet)
                         {
                             _logger?.LogWarning(
@@ -370,7 +371,14 @@ namespace OSDP.Net
 
                     try
                     {
-                        if (reply.ReplyMessage.Type == (byte)ReplyType.Busy)
+                        // A damaged reply is as good as lost, whatever its fields say. The PD repeats its reply when
+                        // it gets the command again on the same SQN (OSDP v2.2.2 subclause 7.1).
+                        if (!reply.IsValidReply)
+                        {
+                            _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the reply to it was damaged or came from another device.");
+                            device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: false);
+                        }
+                        else if (reply.ReplyMessage.Type == (byte)ReplyType.Busy)
                         {
                             _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the device is busy.");
                             device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: true);
@@ -528,11 +536,6 @@ namespace OSDP.Net
                 return;
             }
             
-            if (!reply.IsValidReply)
-            {
-                return;
-            }
-
             if (reply.ReplyMessage.IsSecureMessage)
             {
                 if (!reply.ReplyMessage.IsValidMac)

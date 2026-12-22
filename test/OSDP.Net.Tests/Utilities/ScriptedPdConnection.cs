@@ -66,7 +66,10 @@ internal sealed class ScriptedPdConnection(Func<IncomingMessage, ScriptedReply> 
         var message = new OutgoingMessage((byte)(command.Address | 0x80),
             new Control(reply.Sequence, command.IsUsingCrc, false), reply.Data);
 
-        await _replyPipe.Writer.WriteAsync(message.BuildMessage(null));
+        var frame = message.BuildMessage(null);
+        if (reply.HasBadCrc) frame[^1] ^= 0x01;
+
+        await _replyPipe.Writer.WriteAsync(frame);
         await _replyPipe.Writer.FlushAsync();
     }
 
@@ -104,5 +107,10 @@ internal sealed class ScriptedPdConnection(Func<IncomingMessage, ScriptedReply> 
 /// </summary>
 internal sealed record ScriptedReply(byte Sequence, PayloadData Data)
 {
+    /// <summary>
+    /// Whether the reply arrives with a bad CRC, as line noise leaves it.
+    /// </summary>
+    public bool HasBadCrc { get; init; }
+
     public static ScriptedReply AckTo(IncomingMessage command) => new(command.Sequence, new Ack());
 }
