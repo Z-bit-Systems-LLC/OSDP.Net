@@ -793,7 +793,8 @@ namespace OSDP.Net
             return Message.ConvertBytesToUnsignedShort(new[] {replyBuffer[2], replyBuffer[3]});
         }
 
-        internal static async Task<bool> WaitForRestOfMessage(IOsdpConnection connection, ICollection<byte> replyBuffer, ushort replyLength, CancellationToken cancellationToken)
+        internal static async Task<bool> WaitForRestOfMessage(IOsdpConnection connection, ICollection<byte> replyBuffer, ushort replyLength, CancellationToken cancellationToken,
+            TimeSpan? interCharacterTimeout = null)
         {
             while (replyBuffer.Count < replyLength)
             {
@@ -801,7 +802,8 @@ namespace OSDP.Net
                 int remainingLength = replyLength - replyBuffer.Count;
                 byte[] readBuffer = new byte[Math.Min(maxReadBufferLength, remainingLength)];
                 int bytesRead =
-                    await TimeOutReadAsync(connection, readBuffer, connection.ReplyTimeout + IdleLineDelay(connection, readBuffer.Length),
+                    await TimeOutReadAsync(connection, readBuffer,
+                            interCharacterTimeout ?? connection.ReplyTimeout + IdleLineDelay(connection, readBuffer.Length),
                             cancellationToken)
                         .ConfigureAwait(false);
                 if (bytesRead > 0)
@@ -820,13 +822,15 @@ namespace OSDP.Net
             return true;
         }
 
-        internal static async Task<bool> WaitForMessageLength(IOsdpConnection connection, ICollection<byte> replyBuffer, CancellationToken cancellationToken)
+        internal static async Task<bool> WaitForMessageLength(IOsdpConnection connection, ICollection<byte> replyBuffer, CancellationToken cancellationToken,
+            TimeSpan? interCharacterTimeout = null)
         {
             while (replyBuffer.Count < 4)
             {
                 byte[] readBuffer = new byte[4];
                 int bytesRead =
-                    await TimeOutReadAsync(connection, readBuffer, connection.ReplyTimeout, cancellationToken)
+                    await TimeOutReadAsync(connection, readBuffer, interCharacterTimeout ?? connection.ReplyTimeout,
+                            cancellationToken)
                         .ConfigureAwait(false);
                 if (bytesRead > 0)
                 {

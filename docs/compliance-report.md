@@ -110,6 +110,7 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | IdReport over secure channel | ≤200ms | 500ms | `ReplyDelay_IdReport_WithinSpecLimit_OverSecureChannel` | Pass |
 | DeviceCapabilities over SC | ≤200ms | 500ms | `ReplyDelay_DeviceCapabilities_WithinSpecLimit_OverSecureChannel` | Pass |
 | Secure channel establishment | N/A | 5000ms | `SecureChannelEstablishment_CompletesWithinReasonableTime` | Pass |
+| Command that stops partway is dropped (5.8) | 20ms nominal, adjustable | 150ms | `CommandThatStopsPartway_IsDropped`, `CommandReceivedInPieces_IsAccepted` | Pass |
 
 ### Appendix D - Secure Channel (OSDP-SC)
 
