@@ -162,6 +162,22 @@ internal class PdPacketValidationTest
         Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
     }
 
+    [Test]
+    public async Task CommandOutOfSequenceInSecureSession_NaksOnSequenceZeroAndEndsSession()
+    {
+        await using var pd = new PdUnderTest();
+        await pd.SendAndReadCommand(BuildPollCommand(sequence: 1, useCrc: true));
+        pd.Channel.ForceSecurityEstablished();
+
+        var reply = await pd.SendAndReadReply(BuildPollCommand(sequence: 3, useCrc: true));
+
+        Assert.That(reply, Is.Not.Null, "The PD did not NAK the command that is out of sequence");
+        Assert.That(reply.Type, Is.EqualTo((byte)ReplyType.Nak));
+        Assert.That(reply.Payload, Is.EqualTo([(byte)ErrorCode.UnexpectedSequenceNumber]));
+        Assert.That(reply.Sequence, Is.EqualTo(0));
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
+    }
+
     /// <summary>
     /// A PD secure channel on one end of a loopback connection, with the ACU's end to talk to it through.
     /// </summary>
