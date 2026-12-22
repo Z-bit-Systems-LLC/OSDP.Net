@@ -235,6 +235,26 @@ internal class PdPacketValidationTest
         Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
     }
 
+    [Test]
+    public async Task ServerCryptogramFromAnEarlierHandshake_IsRejected()
+    {
+        // Anyone on the line can record a session and send it again. The keys and the initial R-MAC would be
+        // the same, so the PD would carry out the recorded commands too.
+        await using var pd = new PdUnderTest();
+        var acu = new SecurityContext();
+        var command = BuildServerCryptogram(acu, await pd.SendAndReadReply(BuildChallenge(acu)));
+        var accepted = await pd.SendAndReadReply(command);
+        Assert.That(accepted.Type, Is.EqualTo((byte)ReplyType.InitialRMac));
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.True);
+        await pd.SendAndReadCommand(BuildPollCommand(sequence: 0, useCrc: true));
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
+
+        var reply = await pd.SendAndReadReply(command);
+
+        AssertIsHandshakeNak(reply);
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
+    }
+
     private static byte[] BuildChallenge(SecurityContext acu) =>
         new OutgoingMessage(TestAddress, new Control(0, useCrc: true, hasSecurityControlBlock: true),
             new SecurityInitialization(acu.ServerRandomNumber, isDefaultKey: true)).BuildMessage(null);
