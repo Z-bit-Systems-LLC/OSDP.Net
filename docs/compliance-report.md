@@ -71,6 +71,7 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | Error Code | Name | Test(s) | Status |
 |:-----------|:-----|:--------|:------:|
 | 0x03 | UnknownCommandCode | `PdReturnsNak_UnknownCommandCode_*` (3 tests) | Pass |
+| 0x04 | UnexpectedSequenceNumber | `CommandOutOfSequence_IsNotProcessed` (5 cases), `CommandOutOfSequenceInSecureSession_NaksOnSequenceZeroAndEndsSession` | Pass |
 | 0x05 | DoesNotSupportSecurityBlock | `PdReturnsNak_DoesNotSupportSecurityBlock_*` (2 tests) | Pass |
 | 0x06 | CommunicationSecurityNotMet | `PdReturnsNak_CommunicationSecurityNotMet_*` (3 tests) | Pass |
 | 0x09 | UnableToProcessCommand | `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` (osdp_KEYSET with a key the PD's secure channel cannot use) | Pass |
@@ -82,10 +83,18 @@ across mandatory commands, error handling, timing, security channel, and optiona
 |:-----------|:-----|:-------|
 | 0x01 | BadChecksumOrCrc | Requires corrupted transport-level data |
 | 0x02 | InvalidCommandLength | Requires malformed command packets |
-| 0x04 | UnexpectedSequenceNumber | Requires sequence number manipulation |
 | 0x07 | BioTypeNotSupported | Not triggered by default handlers |
 | 0x08 | BioFormatNotSupported | Not triggered by default handlers |
 | 0x09 | UnableToProcessCommand | Not triggered by default handlers |
+
+### Section 5.9 - Sequence Numbers (PD)
+
+| Requirement | Spec Section | Test(s) | Status |
+|:------------|:-------------|:--------|:------:|
+| Repeated command gets the same reply without being processed again | Table 2, SQN | `RepeatedCommand_GetsSameReplyWithoutBeingProcessedAgain`, `RepeatedPoll_GetsSameCardReadAgain`, `ReplyLostInSecureChannel_IsResentWithoutNewSession` | Pass |
+| SQN zero discards the last reply and processes the command | Table 2, SQN | `RepeatedCommandOnSequenceZero_IsProcessedEachTime` | Pass |
+| Command repeated after osdp_BUSY is processed | 5.4, 7.19 | `CommandRepeatedAfterBusy_IsProcessed` | Pass |
+| Broadcast address shares the PD's sequence | Table 1, ADDR | `CommandToBroadcastAddress_TakesNextNumberInSameSequence` | Pass |
 
 ### Section 5.5 - Timing (REPLY_DELAY)
 
@@ -155,7 +164,7 @@ OSDP 2.2.2 basic compliance.
 |:--------|:-------|
 | osdp_BUSY reply | PD Device class lacks automatic BUSY generation; ACU handles BUSY correctly |
 | Packet-level validation | Would require message interceptor for raw byte inspection |
-| NAK codes 0x01, 0x02, 0x04 | Require transport-level corruption or sequence manipulation |
+| NAK codes 0x01, 0x02 | Require transport-level corruption |
 | NAK codes 0x07, 0x08 | Not triggered by default Device handlers |
 
 ## Running the Tests

@@ -24,14 +24,13 @@ namespace OSDP.Net.Messages
 
         public void IncrementSequence(byte sequence)
         {
-            sequence++;
-            if (sequence > 3)
-            {
-                sequence = 1;
-            }
-
-            Sequence = sequence;
+            Sequence = NextSequence(sequence);
         }
+
+        /// <summary>
+        /// The sequence number that follows another. They run 0, 1, 2, 3 and then skip zero, back to 1.
+        /// </summary>
+        public static byte NextSequence(byte sequence) => (byte)(sequence >= 3 ? 1 : sequence + 1);
 
         public void ResetSequence()
         {

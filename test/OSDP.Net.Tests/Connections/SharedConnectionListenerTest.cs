@@ -204,6 +204,32 @@ public class SharedConnectionListenerTest
     }
 
     [Test]
+    public async Task DeviceStarting_IsOnTheLineByTheTimeStartReturns()
+    {
+        // A device that joins the line any later misses a command sent as soon as it has started. Several
+        // start, as one that joins late can still win the race against the check.
+        const int deviceCount = 20;
+
+        for (int device = 0; device < deviceCount; device++)
+        {
+            var listener = _line.CreateDeviceListener();
+            await listener.Start(ReadUntilClosed);
+
+            Assert.That(listener.ConnectionCount, Is.EqualTo(1), $"Device {device} started without a connection");
+        }
+
+        return;
+
+        static async Task ReadUntilClosed(IOsdpConnection connection)
+        {
+            while (connection.IsOpen)
+            {
+                await connection.ReadAsync(new byte[1], CancellationToken.None);
+            }
+        }
+    }
+
+    [Test]
     public async Task DeviceRestarting_AnswersAgain()
     {
         // As a device does after osdp_COMSET changes its address, while another keeps the line open
