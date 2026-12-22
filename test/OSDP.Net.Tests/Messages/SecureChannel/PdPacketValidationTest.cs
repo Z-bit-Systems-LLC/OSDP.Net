@@ -209,6 +209,74 @@ internal class PdPacketValidationTest
         Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
     }
 
+    [Test]
+    public async Task ServerCryptogramThatIsRejected_DoesNotEstablishSession()
+    {
+        await using var pd = new PdUnderTest();
+        var acu = new SecurityContext();
+        var command = BuildServerCryptogram(acu, await pd.SendAndReadReply(BuildChallenge(acu)));
+        command[^3] ^= 0x01;
+        Message.AddCrc(command.AsSpan(1));
+
+        var reply = await pd.SendAndReadReply(command);
+
+        AssertIsHandshakeNak(reply);
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
+    }
+
+    [Test]
+    public async Task ServerCryptogramWithoutChallenge_IsRejected()
+    {
+        await using var pd = new PdUnderTest();
+
+        var reply = await pd.SendAndReadReply(BuildServerCryptogramCommand(new byte[16]));
+
+        AssertIsHandshakeNak(reply);
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
+    }
+
+    [Test]
+    public async Task ServerCryptogramFromAnEarlierHandshake_IsRejected()
+    {
+        // Anyone on the line can record a session and send it again. The keys and the initial R-MAC would be
+        // the same, so the PD would carry out the recorded commands too.
+        await using var pd = new PdUnderTest();
+        var acu = new SecurityContext();
+        var command = BuildServerCryptogram(acu, await pd.SendAndReadReply(BuildChallenge(acu)));
+        var accepted = await pd.SendAndReadReply(command);
+        Assert.That(accepted.Type, Is.EqualTo((byte)ReplyType.InitialRMac));
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.True);
+        await pd.SendAndReadCommand(BuildPollCommand(sequence: 0, useCrc: true));
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
+
+        var reply = await pd.SendAndReadReply(command);
+
+        AssertIsHandshakeNak(reply);
+        Assert.That(pd.Channel.IsSecurityEstablished, Is.False);
+    }
+
+    private static byte[] BuildChallenge(SecurityContext acu) =>
+        new OutgoingMessage(TestAddress, new Control(0, useCrc: true, hasSecurityControlBlock: true),
+            new SecurityInitialization(acu.ServerRandomNumber, isDefaultKey: true)).BuildMessage(null);
+
+    private static byte[] BuildServerCryptogram(SecurityContext acu, IncomingMessage challengeResponse)
+    {
+        Assert.That(challengeResponse.Type, Is.EqualTo((byte)ReplyType.CrypticData));
+        acu.InitializeACU(challengeResponse.Payload[8..16], challengeResponse.Payload[16..32]);
+        return BuildServerCryptogramCommand(acu.ServerCryptogram);
+    }
+
+    private static byte[] BuildServerCryptogramCommand(byte[] serverCryptogram) =>
+        new OutgoingMessage(TestAddress, new Control(1, useCrc: true, hasSecurityControlBlock: true),
+            new ServerCryptogramData(serverCryptogram, isDefaultKey: true)).BuildMessage(null);
+
+    private static void AssertIsHandshakeNak(IncomingMessage reply)
+    {
+        Assert.That(reply, Is.Not.Null, "The PD did not answer the server cryptogram");
+        Assert.That(reply.Type, Is.EqualTo((byte)ReplyType.Nak));
+        Assert.That(reply.Payload, Is.EqualTo([(byte)ErrorCode.DoesNotSupportSecurityBlock]));
+    }
+
     /// <summary>
     /// A PD secure channel on one end of a loopback connection, with the ACU's end to talk to it through.
     /// </summary>
@@ -306,7 +374,11 @@ internal class PdPacketValidationTest
         private async Task Send(byte[] frames)
         {
             await _acuConnection.Open();
-            _readTask = Channel.ReadNextCommand(_cancellation.Token);
+            if (_readTask is not { IsCompleted: false })
+            {
+                _readTask = Channel.ReadNextCommand(_cancellation.Token);
+            }
+
             await _acuConnection.WriteAsync(frames);
         }
 
@@ -327,7 +399,7 @@ internal class PdPacketValidationTest
     }
 
     private sealed class TestChannel(IOsdpConnection connection)
-        : PdMessageSecureChannel(connection, securityKey: null, ClientUid)
+        : PdMessageSecureChannel(connection, SecurityContext.DefaultKey, ClientUid)
     {
         public void ForceSecurityEstablished() => Context.IsSecurityEstablished = true;
     }

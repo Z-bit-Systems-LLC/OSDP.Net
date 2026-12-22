@@ -369,7 +369,7 @@ namespace OSDP.Net
                         // The busy and Nak reply types are a special case which is allowed to be sent as insecure message on a secure channel
                         // Workaround for KeySet command sending back a clear text Ack. Not in OSDP 3, where anyone on
                         // the line could send that Ack to have the ACU change to a key that the PD does not have.
-                        if (!IsLostReply(reply, device) &&
+                        if (reply.IsValidReply &&
                             reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
                             device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage &&
                             (commandMessage.Code != (byte)CommandType.KeySet || device.MessageSecureChannel.IsOSDP3))
@@ -414,9 +414,11 @@ namespace OSDP.Net
 
                     try
                     {
-                        if (IsLostReply(reply, device))
+                        // A damaged reply is as good as lost, whatever its fields say. The PD repeats its reply when
+                        // it gets the command again on the same SQN (OSDP v2.2.2 subclause 7.1).
+                        if (!reply.IsValidReply)
                         {
-                            _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the reply to it was damaged.");
+                            _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the reply to it was damaged or came from another device.");
                             device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: false);
                         }
                         else if (reply.ReplyMessage.Type == (byte)ReplyType.Busy)
@@ -568,14 +570,6 @@ namespace OSDP.Net
                    message.Payload[0] == (byte)ErrorCode.BadChecksumOrCrc;
         }
 
-        /// <summary>
-        /// Whether the reply to a command in an OSDP 3 session was damaged on its way, or is from another PD.
-        /// It is as good as lost: it does not tell whether the PD has moved its message counter on, so the
-        /// command is sent again to get the reply again (OSDP v2.2.2 subclause 5.8).
-        /// </summary>
-        private static bool IsLostReply(ReplyTracker reply, DeviceProxy device) =>
-            device.HasUnansweredCommand && !reply.IsValidReply;
-
         private void ProcessReply(ReplyTracker reply, DeviceProxy device)
         {
             // Request from PD to reset connection
@@ -585,11 +579,6 @@ namespace OSDP.Net
                 return;
             }
             
-            if (!reply.IsValidReply)
-            {
-                return;
-            }
-
             if (reply.ReplyMessage.IsSecureMessage)
             {
                 if (!reply.ReplyMessage.IsValidMac)
@@ -627,6 +616,13 @@ namespace OSDP.Net
                         or ErrorCode.CommunicationSecurityNotMet)
                 {
                     OnSecureChannelHandshakeFailed(device.Address, SecureChannelHandshakeFailure.Nak);
+                }
+
+                // The PD turned down the server cryptogram, so restart the handshake with a new RND.A rather
+                // than resending the same osdp_SCRYPT (OSDP v2.2.2 Annex D.1.3.4)
+                if (reply.IssuingCommand.Code == (byte)CommandType.ServerCryptogram)
+                {
+                    device.ResetSecureChannelSession();
                 }
             }
 
