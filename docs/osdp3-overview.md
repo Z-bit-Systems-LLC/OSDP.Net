@@ -268,7 +268,8 @@ The PD validates the server cryptogram and confirms the secure channel is establ
 
 **PD actions:**
 1. Validate server cryptogram against the expected value computed in Step 2
-2. If mismatch, send NAK with error code "Does not support security block"
+2. If mismatch, or if there was no osdp_CHLNG since the last osdp_SCRYPT, send NAK with error code "Does not
+   support security block". No session is established, and the ACU starts over with osdp_CHLNG.
 3. If valid, establish the secure channel:
    - Set message counter = 0
    - Mark `IsSecurityEstablished = true`

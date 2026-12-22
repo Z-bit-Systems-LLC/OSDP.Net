@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using OSDP.Net.Messages;
+using OSDP.Net.Messages.SecureChannel;
 using OSDP.Net.Model;
 using OSDP.Net.Model.CommandData;
 using OSDP.Net.Model.ReplyData;
@@ -60,9 +61,10 @@ public class SecureSessionRecoveryTests
     /// The handshake has failed once the PD rejects the server cryptogram, so the ACU has to start a new one
     /// (OSDP v2.2.2 Annex D.1.3.4).
     /// </summary>
-    [Test]
+    [TestCase(SecureChannelVersion.OSDP2)]
+    [TestCase(SecureChannelVersion.OSDP3)]
     [CancelAfter(20000)]
-    public async Task RejectedServerCryptogram_IsFollowedByNewHandshake()
+    public async Task RejectedServerCryptogram_IsFollowedByNewHandshake(SecureChannelVersion version)
     {
         int challenges = 0;
         int cryptograms = 0;
@@ -75,7 +77,8 @@ public class SecureSessionRecoveryTests
                 command[^3] ^= 0x01;
                 Message.AddCrc(command);
             },
-            (_, _) => { });
+            (_, _) => { },
+            version);
 
         await line.WaitForSecureChannel();
 
@@ -99,8 +102,12 @@ public class SecureSessionRecoveryTests
         private readonly AlteringConnection _acuEnd;
         private readonly SingleConnectionListener _listener;
 
-        public Line(Action<byte, byte[]> alterCommand, Action<byte, byte[]> alterReply)
+        private readonly SecureChannelVersion _version;
+
+        public Line(Action<byte, byte[]> alterCommand, Action<byte, byte[]> alterReply,
+            SecureChannelVersion version = SecureChannelVersion.OSDP2)
         {
+            _version = version;
             var (acuConnection, deviceConnection) = LoopbackOsdpConnection.CreatePair();
             _acuEnd = new AlteringConnection(acuConnection, alterCommand);
             _listener = new SingleConnectionListener(new AlteringConnection(deviceConnection, alterReply));
@@ -109,7 +116,8 @@ public class SecureSessionRecoveryTests
             {
                 Address = DeviceAddress,
                 RequireSecurity = true,
-                SecurityKey = IntegrationConsts.NonDefaultSCBK
+                SecurityKey = SecurityKey,
+                SecureChannelVersion = version
             }, _loggerFactory);
 
             Panel = new ControlPanel(_loggerFactory);
@@ -118,6 +126,10 @@ public class SecureSessionRecoveryTests
                 if (e.IsConnected && e.IsSecureChannelEstablished) _secureChannelEstablished.TrySetResult(true);
             };
         }
+
+        private byte[] SecurityKey => _version == SecureChannelVersion.OSDP3
+            ? IntegrationConsts.OSDP3SCBK
+            : IntegrationConsts.NonDefaultSCBK;
 
         public ControlPanel Panel { get; }
 
@@ -129,7 +141,7 @@ public class SecureSessionRecoveryTests
         {
             await Device.StartListening(_listener);
             ConnectionId = Panel.StartConnection(_acuEnd);
-            Panel.AddDevice(ConnectionId, DeviceAddress, true, true, IntegrationConsts.NonDefaultSCBK);
+            Panel.AddDevice(ConnectionId, DeviceAddress, true, true, SecurityKey, _version);
 
             var completed = await Task.WhenAny(_secureChannelEstablished.Task, Task.Delay(8000));
             Assert.That(completed, Is.SameAs(_secureChannelEstablished.Task), "Secure channel should be set up");

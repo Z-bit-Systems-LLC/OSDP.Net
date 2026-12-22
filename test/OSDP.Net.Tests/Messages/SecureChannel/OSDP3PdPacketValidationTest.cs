@@ -120,6 +120,58 @@ public class OSDP3PdPacketValidationTest
         await AssertEndsSession(pd, command, ErrorCode.CommunicationSecurityNotMet);
     }
 
+    [Test]
+    public async Task ServerCryptogramThatIsRejected_DoesNotEstablishSession()
+    {
+        await using var pd = await PdUnderTest.Start();
+        var cryptogram = await pd.Challenge();
+        cryptogram[^3] ^= 0x01;
+        Message.AddCrc(cryptogram);
+
+        await AssertIsRejected(pd, cryptogram);
+    }
+
+    [Test]
+    public async Task ServerCryptogramWithoutChallenge_IsRejected()
+    {
+        await using var pd = await PdUnderTest.Start();
+
+        await AssertIsRejected(pd,
+            pd.Encrypt(1, new ServerCryptogramData(new byte[32], SecureChannelVersion.OSDP3)));
+    }
+
+    [Test]
+    public async Task ServerCryptogramFromAnEarlierHandshake_IsRejected()
+    {
+        await using var pd = await PdUnderTest.Start();
+        var cryptogram = await pd.Challenge();
+        await pd.AnswerChallenge(cryptogram);
+        var damagedCommand = pd.Encrypt(2, TurnOffOutput);
+        damagedCommand[^1] ^= 0x01;
+        await pd.Send(damagedCommand); // Ends the session
+
+        await AssertIsRejected(pd, cryptogram);
+    }
+
+    /// <summary>
+    /// Sends osdp_SCRYPT on SQN 1 and checks that the PD turns it down and has no session, by sending an
+    /// unencrypted osdp_ID, which it answers only without one.
+    /// </summary>
+    private static async Task AssertIsRejected(PdUnderTest pd, byte[] cryptogram)
+    {
+        var nak = pd.Decrypt(await pd.Send(cryptogram));
+        Assert.That((ReplyType)nak.Type, Is.EqualTo(ReplyType.Nak));
+        Assert.That(nak.Payload, Is.EqualTo([(byte)ErrorCode.DoesNotSupportSecurityBlock]));
+
+        var idReport = new OutgoingMessage(DeviceAddress, new Control(2, true, false), new IdReport());
+        var reply = pd.Decrypt(await pd.Send(idReport.BuildMessage(null).Skip(1).ToArray()));
+        Assert.That((ReplyType)reply.Type, Is.EqualTo(ReplyType.PdIdReport), "The PD has a session");
+
+        await pd.StartSession();
+        Assert.That((ReplyType)pd.Decrypt(await pd.Send(pd.Encrypt(2, TurnOffOutput))).Type,
+            Is.EqualTo(ReplyType.OutputStatusReport), "The PD goes on in a new session");
+    }
+
     private static async Task AssertEndsSession(PdUnderTest pd, byte[] command, ErrorCode errorCode)
     {
         var reply = new IncomingMessage(await pd.Send(command), new ACUMessageSecureChannel());
@@ -144,7 +196,7 @@ public class OSDP3PdPacketValidationTest
 
         private readonly LoopbackOsdpConnection _acuConnection;
         private readonly SingleConnectionListener _listener;
-        private OSDP3ACUMessageSecureChannel _channel;
+        private OSDP3ACUMessageSecureChannel _channel = NewChannel();
 
         private PdUnderTest()
         {
@@ -161,11 +213,17 @@ public class OSDP3PdPacketValidationTest
             SecureChannelVersion = SecureChannelVersion.OSDP3
         });
 
-        public static async Task<PdUnderTest> StartInSession()
+        public static async Task<PdUnderTest> Start()
         {
             var pd = new PdUnderTest();
             await pd._acuConnection.Open();
             await pd.Device.StartListening(pd._listener);
+            return pd;
+        }
+
+        public static async Task<PdUnderTest> StartInSession()
+        {
+            var pd = await Start();
             await pd.StartSession();
             return pd;
         }
@@ -173,20 +231,32 @@ public class OSDP3PdPacketValidationTest
         /// <summary>
         /// Sets up a session with commands on SQN 0 and 1.
         /// </summary>
-        public async Task StartSession()
+        public async Task StartSession() => await AnswerChallenge(await Challenge());
+
+        /// <summary>
+        /// Sends osdp_CHLNG on SQN 0 and returns the frame of the osdp_SCRYPT that comes next, on SQN 1.
+        /// </summary>
+        public async Task<byte[]> Challenge()
         {
-            _channel = new OSDP3ACUMessageSecureChannel(new OSDP3SecurityContext(IntegrationConsts.OSDP3SCBK));
+            _channel = NewChannel();
 
             var challengeReply = Decrypt(await Send(Encrypt(0,
                 new SecurityInitialization(_channel.ServerRandomNumber, SecureChannelVersion.OSDP3))));
             var data = challengeReply.Payload;
             _channel.InitializeACU(data[8..24], data[24..56], data[..8]);
 
-            var cryptogramReply = Decrypt(await Send(Encrypt(1,
-                new ServerCryptogramData(_channel.ServerCryptogram, SecureChannelVersion.OSDP3))));
+            return Encrypt(1, new ServerCryptogramData(_channel.ServerCryptogram, SecureChannelVersion.OSDP3));
+        }
+
+        public async Task AnswerChallenge(byte[] serverCryptogram)
+        {
+            var cryptogramReply = Decrypt(await Send(serverCryptogram));
             Assert.That((ReplyType)cryptogramReply.Type, Is.EqualTo(ReplyType.InitialRMac));
             _channel.Establish();
         }
+
+        private static OSDP3ACUMessageSecureChannel NewChannel() =>
+            new(new OSDP3SecurityContext(IntegrationConsts.OSDP3SCBK));
 
         /// <summary>
         /// Builds the frame for a command, encrypted once the session is set up. The frame starts at its

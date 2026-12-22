@@ -240,7 +240,9 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
 
         await SendReply(new OutgoingReply(command, reply), reply.Code == (byte)ReplyType.Nak);
 
-        if (command.Type == (byte)CommandType.ServerCryptogram)
+        // Only once the server cryptogram has been accepted. A rejected one leaves the handshake failed until
+        // the ACU starts a new one (OSDP v2.2.2 Annex D.1.3.4).
+        if (reply.Code == (byte)ReplyType.InitialRMac)
         {
             OSDP3Context.IsSecurityEstablished = true;
         }
@@ -313,12 +315,21 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
     {
         var serverCryptogram = command.Payload;
 
+        // Good for one attempt. The keys it goes with are gone once the session has ended, and accepting it
+        // again would only establish a session that has none.
+        var expectedServerCryptogram = _expectedServerCryptogram;
+        _expectedServerCryptogram = null;
+
         if (command.SecurityBlockType != (byte)SecurityBlockType.SecureConnectionSequenceStep3OSDP3)
         {
             Logger?.LogWarning("Received unexpected security block type: {SecurityBlockType}",
                 command.SecurityBlockType);
         }
-        else if (!serverCryptogram.SequenceEqual(_expectedServerCryptogram))
+        else if (expectedServerCryptogram == null)
+        {
+            Logger?.LogWarning("Received a server cryptogram without a session challenge before it");
+        }
+        else if (!serverCryptogram.SequenceEqual(expectedServerCryptogram))
         {
             Logger?.LogWarning("Received unexpected server cryptogram!");
         }
