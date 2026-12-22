@@ -385,6 +385,33 @@ SOM(1) + ADDR(1) + LEN(2) + CTRL(1) + SCB(2) + ciphertext(1) + tag(16) + CRC(2) 
 
 When the counter reaches 500,000,000, the session must be re-established by performing a new handshake. Implementations should throw an error or signal the application to re-key.
 
+### Lost and Damaged Messages
+
+Commands and replies share one key and one counter, so a message encrypted with a counter value that the
+other side has already used repeats a GCM nonce. That gives away the plaintext of both messages and the
+authentication key. After a lost message, the ACU cannot tell whether the PD used the next value: the
+command may have been lost, or the reply to it. Both sides therefore repeat messages, rather than encrypt
+them again.
+
+**ACU:**
+
+- No reply, a damaged reply, or an unencrypted osdp_NAK `0x01` on the command's SQN: send the **same frame**
+  again, byte for byte. The counter does not move.
+- osdp_BUSY: the PD decrypted the command before it turned it down, so its counter has moved on. **Encrypt
+  the command again** with the next counter value, on the same SQN.
+- Giving up on a command that has not been answered: start a new session (osdp_CHLNG on SQN 0). Do not send
+  another command in the old one.
+- A reply that fails GCM authentication: start a new session.
+
+**PD:**
+
+- A command frame identical to the last one (and not on SQN 0): send the **same reply frame** again. Do not
+  decrypt the command or process it again. Compare the raw frame, before decryption.
+- A damaged command, one that is out of sequence, or one that fails GCM authentication: answer with an
+  unencrypted osdp_NAK (`0x01`, `0x04` or `0x06`) on SQN 0 and end the session, as in OSDP v2.2.2 Annex D.6.
+
+The counter only moves when a message is encrypted, or decrypted successfully.
+
 ## 9. Constants Reference
 
 ### Sizes (bytes)
@@ -586,4 +613,6 @@ Use this checklist to track your OSDP 3 implementation progress:
 - [ ] Reject osdp_CHLNG with SCB indicator 0x02 if OSDP 3 is not supported
 - [ ] Handle session re-establishment (new CHLNG resets all state)
 - [ ] Enforce terminal count (500M messages)
+- [ ] Repeat an unanswered command in the same frame, and never encrypt another one in its place
+- [ ] Answer a repeated command with the same reply frame, without processing it again
 - [ ] Handle invalid cryptograms with NAK (error code: "Does not support security block")

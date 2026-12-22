@@ -64,25 +64,23 @@ namespace OSDP.Net.Messages
             bool isOSDP3Established = channel.IsOSDP3 && HasSecureData && channel.IsSecurityEstablished;
             if (isOSDP3Established)
             {
+                // OSDP 3: no clear Type byte in header; ciphertext starts right after SCB
+                const int headerSize = 5; // SOM + ADDR + LEN(2) + CTRL
+                int ciphertextWithTagStart = headerSize + secureBlockSize;
+                int ciphertextWithTagLength = data.Length - ciphertextWithTagStart - replyMessageFooterSize;
+
                 // The check characters are verified before the GCM tag, which is checked as the payload is
                 // decrypted. A damaged frame could not be authenticated, so it is not decrypted.
-                if (IsDataCorrect)
+                // Pass header bytes as AAD (Associated Authenticated Data) for GCM
+                if (IsDataCorrect && ciphertextWithTagLength > channel.AuthenticationTagSize &&
+                    ((OSDP3MessageSecureChannel)channel).TryDecodePayload(
+                        data.Slice(ciphertextWithTagStart, ciphertextWithTagLength).ToArray(),
+                        data.Slice(0, ciphertextWithTagStart), out var decrypted))
                 {
-                    // OSDP 3: no clear Type byte in header; ciphertext starts right after SCB
-                    const int headerSize = 5; // SOM + ADDR + LEN(2) + CTRL
-                    int ciphertextWithTagStart = headerSize + secureBlockSize;
-                    int ciphertextWithTagLength = data.Length - ciphertextWithTagStart - replyMessageFooterSize;
-                    var ciphertextWithTag = data.Slice(ciphertextWithTagStart, ciphertextWithTagLength).ToArray();
-
                     // Store the GCM tag for reference
-                    Mac = ciphertextWithTag.AsSpan(
-                        ciphertextWithTag.Length - channel.AuthenticationTagSize,
+                    Mac = data.Slice(ciphertextWithTagStart + ciphertextWithTagLength - channel.AuthenticationTagSize,
                         channel.AuthenticationTagSize).ToArray();
 
-                    // DecodePayload handles GCM decryption and authentication validation
-                    // Pass header bytes as AAD (Associated Authenticated Data) for GCM
-                    var aad = data.Slice(0, ciphertextWithTagStart);
-                    var decrypted = ((OSDP3MessageSecureChannel)channel).DecodePayload(ciphertextWithTag, aad);
                     Type = decrypted[0];
                     Payload = decrypted.Length > 1
                         ? decrypted.AsSpan(1).ToArray()

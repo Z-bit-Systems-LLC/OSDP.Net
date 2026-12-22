@@ -189,6 +189,26 @@ public class OSDP3MessageTest
     }
 
     [Test]
+    public void IncomingMessage_OSDP3AckOutOfStep_IsNotDecryptedAndLeavesCounter()
+    {
+        var context = CreateInitializedContext();
+        var channel = new OSDP3ACUMessageSecureChannel(context);
+
+        // The reply was encrypted with counter 1, and this side is still at 0
+        var incoming = new IncomingMessage(Counter1RXEncrypted, channel);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(incoming.IsDataCorrect, Is.True);
+            Assert.That(incoming.IsSecureMessage, Is.True);
+            Assert.That(incoming.IsValidMac, Is.False);
+            Assert.That(incoming.IsPayloadDecrypted, Is.False);
+            Assert.That(incoming.Payload, Is.Empty);
+            Assert.That(context.Counter, Is.Zero);
+        });
+    }
+
+    [Test]
     public void CalculateMaximumMessageSize_OSDP3Payload_FillsBufferExactly()
     {
         const ushort receiveBufferSize = 128;

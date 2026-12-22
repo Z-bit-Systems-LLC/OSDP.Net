@@ -36,6 +36,8 @@ public class MessageSpy
     private OSDP3MessageSecureChannel? _osdp3Channel;
     private bool _isOSDP3;
     private byte[]? _rndA;
+    private IncomingMessage? _lastCommand;
+    private IncomingMessage? _lastReply;
 
     /// <summary>
     /// Initializes a new instance of the MessageSpy class with an optional security key.
@@ -91,7 +93,11 @@ public class MessageSpy
     /// <returns>Parsed IncomingMessage containing the command details.</returns>
     public IncomingMessage ParseCommand(byte[] data)
     {
-        var command = new IncomingMessage(SkipMarkBytes(data), CommandChannel);
+        var frame = SkipMarkBytes(data);
+        if (IsOSDP3Repeat(frame, _lastCommand)) return _lastCommand!;
+
+        var command = new IncomingMessage(frame, CommandChannel);
+        _lastCommand = command;
 
         return (CommandType)command.Type switch
         {
@@ -101,6 +107,15 @@ public class MessageSpy
             _ => command
         };
     }
+
+    /// <summary>
+    /// Whether a frame repeats the last one in an OSDP 3 session. The ACU and the PD both send the same frame
+    /// again after one is lost, and the message counter has moved past it by then, so the message that was
+    /// decrypted the first time is used again.
+    /// </summary>
+    private bool IsOSDP3Repeat(ReadOnlySpan<byte> frame, IncomingMessage? last) =>
+        _isOSDP3 && last is { IsSecureMessage: true, IsPayloadDecrypted: true } &&
+        frame.SequenceEqual(last.OriginalMessageData);
 
     private IncomingMessage HandleKeySet(IncomingMessage command)
     {
@@ -136,7 +151,11 @@ public class MessageSpy
     /// <returns>Parsed IncomingMessage containing the reply details.</returns>
     public IncomingMessage ParseReply(byte[] data)
     {
-        var reply = new IncomingMessage(SkipMarkBytes(data), ReplyChannel);
+        var frame = SkipMarkBytes(data);
+        if (IsOSDP3Repeat(frame, _lastReply)) return _lastReply!;
+
+        var reply = new IncomingMessage(frame, ReplyChannel);
+        _lastReply = reply;
 
         return (ReplyType)reply.Type switch
         {

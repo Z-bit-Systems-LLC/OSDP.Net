@@ -194,6 +194,38 @@ public class MessageSpyOSDP3Test
     }
 
     [Test]
+    public void OSDP3_RepeatedFrames_AreDecryptedAgainAndLeaveSessionInStep()
+    {
+        var spy = CreateHandshakedSpy();
+
+        // The reply to the first poll is lost on its way to the ACU, but not to the trace
+        byte[] commandTypes =
+        [
+            spy.ParseCommand(Counter0TXEncrypted).Type,
+            spy.ParseReply(Counter1RXEncrypted).Type,
+            spy.ParseCommand(Counter0TXEncrypted).Type,
+            spy.ParseReply(Counter1RXEncrypted).Type,
+            spy.ParseCommand(Counter2TXEncrypted).Type,
+            spy.ParseReply(Counter3RXEncrypted).Type
+        ];
+
+        const byte poll = (byte)CommandType.Poll, ack = (byte)ReplyType.Ack;
+        Assert.That(commandTypes, Is.EqualTo([poll, ack, poll, ack, poll, ack]));
+    }
+
+    [Test]
+    public void OSDP3_FrameThatDoesNotAuthenticate_IsReportedAsNotDecrypted()
+    {
+        var spy = CreateHandshakedSpy();
+
+        var packet = spy.ParsePacket(Counter2TXEncrypted);
+
+        Assert.That(packet.IsPayloadDecrypted, Is.False);
+        Assert.That(packet.ParsePayloadData(), Is.Null);
+        Assert.That(spy.ParseCommand(Counter0TXEncrypted).Type, Is.EqualTo((byte)CommandType.Poll));
+    }
+
+    [Test]
     public void OSDP3_ParsePacket_AutoDetectsDirectionAndDecrypts()
     {
         var spy = CreateHandshakedSpy();

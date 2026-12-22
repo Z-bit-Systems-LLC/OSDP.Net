@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using OSDP.Net.Messages;
 using OSDP.Net.Messages.SecureChannel;
+using OSDP.Net.Model;
 using OSDP.Net.Model.CommandData;
 
 [assembly: InternalsVisibleTo("OSDP.Net.Tests")]
@@ -24,6 +25,8 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     private CommandData _retryCommand;
     private QueuedCommand _interruptedCommand;
     private QueuedCommand _sentCommand;
+    private PayloadData _unansweredCommand;
+    private byte[] _unansweredFrame;
 
     /// <summary>
     /// Represents a device with a specific address.
@@ -159,6 +162,47 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     }
 
     /// <summary>
+    /// Whether the last command was sent in an OSDP 3 session and the PD has not answered it. The PD may have
+    /// received it and used the next message counter value for a reply that was lost, so until the PD answers
+    /// this command, no other can be encrypted without risking that both use the same nonce.
+    /// </summary>
+    internal bool HasUnansweredCommand => _unansweredCommand != null && MessageSecureChannel.IsSecurityEstablished;
+
+    /// <summary>
+    /// Whether the OSDP 3 session has to be started over, because the PD has not answered the last command
+    /// and it is not going to be sent again. A poll always can be: the PD is owed one anyway.
+    /// </summary>
+    internal bool NeedsNewSession => HasUnansweredCommand && _unansweredCommand.Code != (byte)CommandType.Poll &&
+                                     (_retryCommand == null || IsWithdrawn(_retryCommand));
+
+    /// <summary>
+    /// Builds the frame to send a command in. A command that is <see cref="HasUnansweredCommand">unanswered</see>
+    /// is sent again in the same frame, which is also how the PD tells that it is a repeat.
+    /// </summary>
+    internal byte[] BuildFrame(OutgoingMessage command)
+    {
+        if (IsRepeatOfUnansweredCommand(command)) return _unansweredFrame;
+
+        _unansweredCommand = null;
+        bool isOSDP3Session = MessageSecureChannel.IsOSDP3 && MessageSecureChannel.IsSecurityEstablished;
+        var frame = command.BuildMessage(MessageSecureChannel);
+
+        if (isOSDP3Session)
+        {
+            _unansweredFrame = frame;
+            _unansweredCommand = command.PayloadData;
+        }
+
+        return frame;
+    }
+
+    /// <summary>
+    /// Whether this is the <see cref="HasUnansweredCommand">unanswered</see> command being sent again.
+    /// </summary>
+    internal bool IsRepeatOfUnansweredCommand(OutgoingMessage command) =>
+        HasUnansweredCommand && ReferenceEquals(command.PayloadData, _unansweredCommand);
+
+    /// <summary>
     /// Get the next command in the queue, setup security, or send a poll command
     /// </summary>
     /// <param name="isPolling">If false, only send commands in the queue</param>
@@ -174,6 +218,12 @@ internal class DeviceProxy : IComparable<DeviceProxy>
             {
                 return new OutgoingMessage(Address, MessageControl, saveCommand);
             }
+        }
+
+        // The bus starts a new session rather than ask for another command after any other than a poll
+        if (HasUnansweredCommand)
+        {
+            return new OutgoingMessage(Address, MessageControl, _unansweredCommand);
         }
 
         if (isPolling)
@@ -256,10 +306,13 @@ internal class DeviceProxy : IComparable<DeviceProxy>
     /// Store command for retry
     /// </summary>
     /// <param name="command"></param>
-    /// <param name="isBusyRetry"></param>
+    /// <param name="isBusyRetry">True if the PD answered osdp_BUSY. It has decrypted the command by then, so in
+    /// an OSDP 3 session its message counter has moved on and the command has to be encrypted again.</param>
     /// <returns>True if the command will be resent, false once its retries are used up</returns>
     internal bool RetryCommand(CommandData command, bool isBusyRetry = false)
     {
+        if (isBusyRetry) _unansweredCommand = null;
+
         if (_counterIsBusyRetry != isBusyRetry)
         {
             _counter = isBusyRetry ? BusyRetryAmount : RetryAmount;
@@ -279,6 +332,7 @@ internal class DeviceProxy : IComparable<DeviceProxy>
 
     internal void ValidReplyHasBeenReceived(byte sequence)
     {
+        _unansweredCommand = null;
         MessageControl.IncrementSequence(sequence);
             
         // It's valid once sequences are above zero

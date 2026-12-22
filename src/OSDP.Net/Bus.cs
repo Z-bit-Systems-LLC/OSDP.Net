@@ -333,8 +333,18 @@ namespace OSDP.Net
                         continue;
                     }
                     
+                    if (device.NeedsNewSession)
+                    {
+                        _logger?.LogDebug("[{Connection}] Starting a new secure channel session with address {Address} because it did not answer the last command",
+                            Connection, device.Address);
+                        ResetDevice(device, keepQueuedCommands: true);
+                        continue;
+                    }
+
                     var commandMessage = device.GetNextCommandData(IsPolling);
-                    if (commandMessage == null || WaitingForNextMultiMessage(commandMessage.Code, device.IsSendingMultipartMessage))
+                    if (commandMessage == null ||
+                        (WaitingForNextMultiMessage(commandMessage.Code, device.IsSendingMultipartMessage) &&
+                         !device.IsRepeatOfUnansweredCommand(commandMessage)))
                     {
                         continue;
                     }
@@ -358,7 +368,8 @@ namespace OSDP.Net
                         // Prevent plain text message replies when secure channel has been established
                         // The busy and Nak reply types are a special case which is allowed to be sent as insecure message on a secure channel
                         // Workaround for KeySet command sending back a clear text Ack
-                        if (reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
+                        if (!IsLostReply(reply, device) &&
+                            reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
                             device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage && commandMessage.Code != (byte)CommandType.KeySet)
                         {
                             _logger?.LogWarning(
@@ -401,7 +412,12 @@ namespace OSDP.Net
 
                     try
                     {
-                        if (reply.ReplyMessage.Type == (byte)ReplyType.Busy)
+                        if (IsLostReply(reply, device))
+                        {
+                            _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the reply to it was damaged.");
+                            device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: false);
+                        }
+                        else if (reply.ReplyMessage.Type == (byte)ReplyType.Busy)
                         {
                             _logger?.LogDebug($"[{Connection}] Retrying command {commandMessage} on connection {Id} because the device is busy.");
                             device.RetryCommand(commandMessage.PayloadData as CommandData, isBusyRetry: true);
@@ -550,6 +566,14 @@ namespace OSDP.Net
                    message.Payload[0] == (byte)ErrorCode.BadChecksumOrCrc;
         }
 
+        /// <summary>
+        /// Whether the reply to a command in an OSDP 3 session was damaged on its way, or is from another PD.
+        /// It is as good as lost: it does not tell whether the PD has moved its message counter on, so the
+        /// command is sent again to get the reply again (OSDP v2.2.2 subclause 5.8).
+        /// </summary>
+        private static bool IsLostReply(ReplyTracker reply, DeviceProxy device) =>
+            device.HasUnansweredCommand && !reply.IsValidReply;
+
         private void ProcessReply(ReplyTracker reply, DeviceProxy device)
         {
             // Request from PD to reset connection
@@ -588,7 +612,10 @@ namespace OSDP.Net
                 if ((device.IsSecurityEstablished &&
                     errorCode is ErrorCode.DoesNotSupportSecurityBlock or ErrorCode.CommunicationSecurityNotMet
                         or ErrorCode.UnableToProcessCommand) ||
-                    errorCode == ErrorCode.UnexpectedSequenceNumber)
+                    errorCode == ErrorCode.UnexpectedSequenceNumber ||
+                    // The PD never got to decrypt the command, so its message counter is behind the ACU's
+                    (device.IsSecurityEstablished && device.MessageSecureChannel.IsOSDP3 &&
+                     errorCode == ErrorCode.BadChecksumOrCrc))
                 {
                     ResetDevice(device, keepQueuedCommands: true);
                 }
@@ -755,7 +782,7 @@ namespace OSDP.Net
             byte[] commandData;
             try
             {
-                commandData = command.BuildMessage(device.MessageSecureChannel);
+                commandData = device.BuildFrame(command);
             }
             catch (Exception exception)
             {

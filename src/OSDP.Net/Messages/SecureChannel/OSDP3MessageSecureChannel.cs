@@ -1,4 +1,5 @@
 using System;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 
 namespace OSDP.Net.Messages.SecureChannel;
@@ -123,6 +124,28 @@ internal abstract class OSDP3MessageSecureChannel : IMessageSecureChannel
         OSDP3Context.IncrementCounter();
         _lastTag = tag.ToArray();
         return plaintext;
+    }
+
+    /// <summary>
+    /// Decrypts a payload that may not be from the other side of this session, or may not be the next
+    /// message in it. The message counter only moves on when it is.
+    /// </summary>
+    /// <param name="payload">The ciphertext + 16-byte tag.</param>
+    /// <param name="associatedData">The header bytes that were authenticated.</param>
+    /// <param name="plaintext">The decrypted command or reply code and its data.</param>
+    /// <returns>False if the payload does not authenticate.</returns>
+    internal bool TryDecodePayload(byte[] payload, ReadOnlySpan<byte> associatedData, out byte[] plaintext)
+    {
+        try
+        {
+            plaintext = DecodePayload(payload, associatedData);
+            return true;
+        }
+        catch (CryptographicException)
+        {
+            plaintext = null;
+            return false;
+        }
     }
 
     /// <inheritdoc />

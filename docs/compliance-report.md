@@ -96,6 +96,16 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | Command repeated after osdp_BUSY is processed | 5.4, 7.19 | `CommandRepeatedAfterBusy_IsProcessed` | Pass |
 | Broadcast address shares the PD's sequence | Table 1, ADDR | `CommandToBroadcastAddress_TakesNextNumberInSameSequence` | Pass |
 
+### Error Recovery in an OSDP 3 Session
+
+See [Lost and Damaged Messages](osdp3-overview.md#lost-and-damaged-messages).
+
+| Requirement | Spec Section | Test(s) | Status |
+|:------------|:-------------|:--------|:------:|
+| Lost command, or lost or damaged reply, is recovered in the same session | 5.8, 5.9 | `LostReply_IsSentAgainInSameSession`, `LostCommand_IsSentAgainInSameSession`, `DamagedReply_IsSentAgainInSameSession`, `FramesLostThroughout_EverythingIsDoneOnceInOneSession` | Pass |
+| ACU starts a new session after giving up on an unanswered command | D.6 | `ReplyThatNeverArrives_LeadsToNewSessionForNextCommand` | Pass |
+| PD ends the session for a command that is damaged, out of sequence or does not authenticate | D.6 | `DamagedCommand_EndsSession`, `CommandOutOfSequence_EndsSession`, `CommandEncryptedWithAnotherCounterValue_EndsSession` | Pass |
+
 ### Section 5.5 - Timing (REPLY_DELAY)
 
 | Requirement | Spec Limit | Tolerance | Test(s) | Status |

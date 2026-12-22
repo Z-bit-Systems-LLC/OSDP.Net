@@ -65,6 +65,7 @@ internal static class OSDP3CryptoProvider
     /// <param name="tag">The 16-byte GCM authentication tag.</param>
     /// <param name="plaintext">Destination span for the decrypted plaintext.</param>
     /// <param name="associatedData">Optional associated data that was authenticated.</param>
+    /// <exception cref="System.Security.Cryptography.CryptographicException">Thrown when the tag does not match.</exception>
     internal static void AesGcmDecrypt(byte[] key, byte[] nonce, ReadOnlySpan<byte> ciphertext,
         ReadOnlySpan<byte> tag, Span<byte> plaintext, ReadOnlySpan<byte> associatedData)
     {
@@ -122,7 +123,16 @@ internal static class OSDP3CryptoProvider
 
         var output = new byte[cipher.GetOutputSize(input.Length)];
         var len = cipher.ProcessBytes(input, 0, input.Length, output, 0);
-        cipher.DoFinal(output, len);
+        try
+        {
+            cipher.DoFinal(output, len);
+        }
+        catch (Org.BouncyCastle.Crypto.InvalidCipherTextException exception)
+        {
+            // The same exception type as the native implementation
+            throw new System.Security.Cryptography.CryptographicException(
+                "The authentication tag does not match the ciphertext", exception);
+        }
 
         output.AsSpan(0, ciphertext.Length).CopyTo(plaintext);
     }

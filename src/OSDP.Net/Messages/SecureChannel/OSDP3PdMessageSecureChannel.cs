@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
@@ -9,6 +10,7 @@ using OSDP.Net.Connections;
 using OSDP.Net.Model;
 using OSDP.Net.Model.CommandData;
 using OSDP.Net.Model.ReplyData;
+using OSDP.Net.Utilities;
 
 namespace OSDP.Net.Messages.SecureChannel;
 
@@ -35,9 +37,14 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
 {
     private readonly IOsdpConnection _connection;
     private readonly byte[] _clientUID;
+    private readonly ReceivedCommandSequence _commandSequence = new();
     // The key for the next session. osdp_KEYSET changes it without ending the current session.
     private byte[] _securityKey;
     private byte[] _expectedServerCryptogram;
+
+    // When the last byte of the current command finished arriving, used to time the idle line delay owed
+    // before the reply may drive the channel
+    private long _commandReceivedTimestamp;
 
     /// <summary>
     /// Initializes a new OSDP 3 PD message secure channel.
@@ -98,7 +105,8 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
     public CommandType[] AllowUnsecured { get; set; } = Array.Empty<CommandType>();
 
     /// <summary>
-    /// Reads the next command from the ACU, handling OSDP 3 handshake messages internally.
+    /// Reads the next command from the ACU, answering OSDP 3 handshake messages, repeated commands and
+    /// commands that the PD has to turn down itself on the way.
     /// </summary>
     /// <remarks>
     /// Skipped frames loop round rather than nest a call, as in <see cref="PdMessageSecureChannel"/>. A PD
@@ -139,6 +147,8 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
                 throw new TimeoutException("Timeout waiting for command of reply message");
             }
 
+            _commandReceivedTimestamp = Stopwatch.GetTimestamp();
+
             var rawCommand = commandBuffer.ToArray();
 
             // Checked before parsing, because parsing decrypts the frame and one encrypted for another PD
@@ -148,7 +158,20 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
                 continue;
             }
 
-            var command = new IncomingMessage(rawCommand.AsSpan(), this);
+            bool isDataCorrect = IncomingMessage.IsCheckCharacterCorrect(rawCommand);
+
+            // Checked on the raw bytes: the first copy of the command has moved the message counter on, so
+            // the second one cannot be decrypted. The reply is not encrypted again either, because the nonce
+            // it was made with must not be used for anything else.
+            if (isDataCorrect && _commandSequence.TryGetReplyToRepeat(rawCommand, out var lastReply))
+            {
+                Logger?.LogDebug("Received the last command again, resending the reply to it: {Data}",
+                    BitConverter.ToString(lastReply));
+                await WriteWhenLineIsIdle(lastReply).ConfigureAwait(false);
+                continue;
+            }
+
+            var command = new IncomingMessage(rawCommand.AsSpan(), this, isDataCorrect);
 
             if (command.Type != (byte)CommandType.Poll)
             {
@@ -157,7 +180,7 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
                 Logger?.LogDebug("Incoming: {Data}", BitConverter.ToString(rawCommand));
             }
 
-            if (!await HandleCommand(command).ConfigureAwait(false))
+            if (!await HandleCommand(command, rawCommand).ConfigureAwait(false))
             {
                 return command;
             }
@@ -178,6 +201,15 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
 
         var replyBuffer = reply.BuildMessage(sendUnsecured ? null : this);
 
+        // Unlike in OSDP 2, that includes osdp_BUSY. An ACU that received it encrypts the command again, so
+        // one that repeats the frame did not.
+        _commandSequence.ReplySent(replyBuffer);
+
+        await WriteReply(reply, replyBuffer).ConfigureAwait(false);
+    }
+
+    private Task WriteReply(OutgoingReply reply, byte[] replyBuffer)
+    {
         if (reply.Command.Type != (byte)CommandType.Poll)
         {
             Logger?.LogInformation("Sending Reply: {Reply}",
@@ -185,11 +217,46 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
             Logger?.LogDebug("Outgoing: {Data}", BitConverter.ToString(replyBuffer));
         }
 
-        await _connection.WriteAsync(replyBuffer);
+        return WriteWhenLineIsIdle(replyBuffer);
     }
 
-    private async Task<bool> HandleCommand(IncomingMessage command)
+    /// <summary>
+    /// The line must be seen idle for two character times before this PD may drive it (OSDP v2.2.2
+    /// subclause 5.7), as in <see cref="PdMessageSecureChannel"/>.
+    /// </summary>
+    private async Task WriteWhenLineIsIdle(byte[] replyBuffer)
     {
+        await LineTiming.WaitAsync(LineTiming.IdleLine(_connection.BaudRate), _commandReceivedTimestamp)
+            .ConfigureAwait(false);
+
+        await _connection.WriteAsync(replyBuffer).ConfigureAwait(false);
+    }
+
+    private async Task<bool> HandleCommand(IncomingMessage command, byte[] rawCommand)
+    {
+        if (!command.IsDataCorrect)
+        {
+            await RejectCommand(command, ErrorCode.BadChecksumOrCrc).ConfigureAwait(false);
+            return true;
+        }
+
+        if (!_commandSequence.IsExpected(command.Sequence))
+        {
+            Logger?.LogWarning("Received a command with unexpected sequence number {Sequence}", command.Sequence);
+            await RejectCommand(command, ErrorCode.UnexpectedSequenceNumber).ConfigureAwait(false);
+            return true;
+        }
+
+        if (IsSecurityEstablished && !command.IsValidMac)
+        {
+            // The message counters of the ACU and this PD are out of step, or the ACU did not send it
+            Logger?.LogWarning("Received a command that does not authenticate");
+            await RejectCommand(command, ErrorCode.CommunicationSecurityNotMet).ConfigureAwait(false);
+            return true;
+        }
+
+        _commandSequence.CommandAccepted(rawCommand);
+
         var reply = (command.IsValidMac, (CommandType)command.Type) switch
         {
             (false, _) => HandleInvalidMac(),
@@ -208,6 +275,31 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Answers a command that this PD does not process, because it is damaged, out of sequence or does not
+    /// authenticate, with an unencrypted osdp_NAK (OSDP v2.2.2 Table 2, SQN and CKSUM/CRC_LSB).
+    /// </summary>
+    /// <remarks>
+    /// In a secure channel session, the NAK is sent on SQN zero to end the session, and this PD drops its
+    /// own so that both sides start a new one (Annex D.6). The NAK is not kept as the last reply. If the ACU
+    /// goes on to repeat the last command that was processed, it still gets the reply to that command.
+    /// </remarks>
+    private Task RejectCommand(IncomingMessage command, ErrorCode errorCode)
+    {
+        var nak = new Nak(errorCode);
+        var reply = new OutgoingReply(command, nak);
+
+        if (IsSecurityEstablished)
+        {
+            ResetSecureChannelSession();
+            _commandSequence.Restart();
+            reply = new OutgoingReply(command,
+                new Control(0, command.IsUsingCrc, hasSecurityControlBlock: false), nak);
+        }
+
+        return WriteReply(reply, reply.BuildMessage(null));
     }
 
     private static PayloadData HandleInvalidMac()
