@@ -99,40 +99,12 @@ namespace OSDP.Net.Messages.SecureChannel
         {
             while (true)
             {
-                var commandBuffer = new Collection<byte>();
-
-                if (!await Bus.WaitForStartOfMessage(connection, commandBuffer, TimeSpan.FromSeconds(8),
-                        cancellationToken).ConfigureAwait(false))
-                {
-                    return null;
-                }
-
-                if (!await Bus.WaitForMessageLength(connection, commandBuffer, cancellationToken).ConfigureAwait(false))
-                {
-                    throw new TimeoutException("Timeout waiting for command message length");
-                }
-
-                ushort messageLength = Bus.ExtractMessageLength(commandBuffer);
-
-                // A length too short to hold a header and check character can only come from line noise, so
-                // resynchronize on the next SOM (OSDP v2.2.2 subclause 5.8)
-                if (messageLength < IncomingMessage.MinimumMessageLength)
-                {
-                    Logger?.LogDebug("Discarded a frame with a length of {Length}", messageLength);
-                    continue;
-                }
-
-                if (!await Bus.WaitForRestOfMessage(connection, commandBuffer, messageLength,
-                        cancellationToken).ConfigureAwait(false))
-                {
-                    throw new TimeoutException("Timeout waiting for command of reply message");
-                }
+                var rawCommand = await ReadFrame(connection, Logger, cancellationToken).ConfigureAwait(false);
+                if (rawCommand == null) return null;
 
                 // Stamped before any parsing so the idle line delay is measured from the wire, not from
                 // however long this PD's handlers take.
                 _commandReceivedTimestamp = Stopwatch.GetTimestamp();
-
-                var rawCommand = commandBuffer.ToArray();
 
                 // Frames for other PDs are ignored, including frames with a bad check byte
                 if (!IsAddressedToThisPd(rawCommand[1]))
@@ -168,6 +140,51 @@ namespace OSDP.Net.Messages.SecureChannel
         }
 
         private bool IsAddressedToThisPd(byte addressField) => IsAddressedTo(Address, addressField, connection);
+
+        /// <summary>
+        /// Reads the next whole frame on the line, whichever PD it is for. One that stops partway, or has a
+        /// length that no frame has, is dropped to look for the next start of message (OSDP v2.2.2 subclause 5.8).
+        /// </summary>
+        /// <returns>The frame from its start of message on, or null if none starts before the timeout.</returns>
+        internal static async Task<byte[]> ReadFrame(IOsdpConnection connection, ILogger logger,
+            CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                var buffer = new Collection<byte>();
+
+                if (!await Bus.WaitForStartOfMessage(connection, buffer, TimeSpan.FromSeconds(8), cancellationToken)
+                        .ConfigureAwait(false))
+                {
+                    return null;
+                }
+
+                if (!await Bus.WaitForMessageLength(connection, buffer, cancellationToken,
+                        LineTiming.InterCharacterTimeout).ConfigureAwait(false))
+                {
+                    logger?.LogDebug("Discarded a frame that stopped after {Count} bytes", buffer.Count);
+                    continue;
+                }
+
+                // A length too short to hold a header and check character can only come from line noise
+                ushort length = Bus.ExtractMessageLength(buffer);
+                if (length < IncomingMessage.MinimumMessageLength)
+                {
+                    logger?.LogDebug("Discarded a frame with a length of {Length}", length);
+                    continue;
+                }
+
+                if (!await Bus.WaitForRestOfMessage(connection, buffer, length, cancellationToken,
+                        LineTiming.InterCharacterTimeout).ConfigureAwait(false))
+                {
+                    logger?.LogDebug("Discarded a frame that stopped after {Count} of {Length} bytes", buffer.Count,
+                        length);
+                    continue;
+                }
+
+                return buffer.ToArray();
+            }
+        }
 
         /// <summary>
         /// Checks the address field of a frame against a PD's address and the broadcast address 0x7F. The

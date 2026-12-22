@@ -30,6 +30,19 @@ namespace OSDP.Net.Utilities
         private const int IdleCharacters = 2;
 
         /// <summary>
+        /// The longest pause a PD accepts between two characters of a command before it drops the command and
+        /// looks for the next one (OSDP v2.2.2 subclause 5.8).
+        /// </summary>
+        /// <remarks>
+        /// The nominal value is 20 milliseconds, which the spec allows to be adjusted for the channel. Characters
+        /// do not get here one by one: a USB serial adapter hands them over in batches, typically 16 milliseconds
+        /// apart, and a network adds pauses of its own. Pauses over 20 milliseconds are common in commands that
+        /// arrive in full. The limit has to stay below the 200 milliseconds after which an ACU sends the command
+        /// again (subclause 5.7), or the repeat is taken for the rest of the command that was cut off.
+        /// </remarks>
+        public static readonly TimeSpan InterCharacterTimeout = TimeSpan.FromMilliseconds(150);
+
+        /// <summary>
         /// Milliseconds below which <see cref="WaitAsync"/> spins rather than sleeps. The runtime's
         /// timer granularity is far coarser than the sub-millisecond precision these delays need: a
         /// two millisecond sleep routinely overshoots to roughly sixteen, which would throttle the

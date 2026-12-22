@@ -26,6 +26,9 @@ internal class PdPacketValidationTest
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan NoReplyTimeout = TimeSpan.FromMilliseconds(200);
 
+    // An ACU sends a command again once it has waited 200 ms for the reply
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(220);
+
     private static byte[] BuildPollCommand(byte sequence, bool useCrc, byte address = TestAddress) =>
         new OutgoingMessage(address, new Control(sequence, useCrc, hasSecurityControlBlock: false),
             new NoPayloadCommandData(CommandType.Poll)).BuildMessage(null);
@@ -146,6 +149,34 @@ internal class PdPacketValidationTest
         Assert.That(await pd.ReadReply(NoReplyTimeout), Is.Null, "The PD answered line noise");
     }
 
+    [TestCase(1, TestName = "CommandThatStopsPartway_IsDropped(after SOM)")]
+    [TestCase(3, TestName = "CommandThatStopsPartway_IsDropped(in the length)")]
+    [TestCase(7, TestName = "CommandThatStopsPartway_IsDropped(before the last CRC byte)")]
+    public async Task CommandThatStopsPartway_IsDropped(int bytesReceived)
+    {
+        await using var pd = new PdUnderTest();
+        var command = BuildPollCommand(sequence: 1, useCrc: true).Skip(1).ToArray();
+
+        var received = await pd.SendAndReadCommand(command[..bytesReceived], RetryDelay, command);
+
+        Assert.That(received.Type, Is.EqualTo((byte)CommandType.Poll));
+        Assert.That(received.IsDataCorrect, Is.True);
+        Assert.That(await pd.ReadReply(NoReplyTimeout), Is.Null, "The PD answered the partial command");
+    }
+
+    [Test]
+    public async Task CommandReceivedInPieces_IsAccepted()
+    {
+        // A USB serial adapter with the default settings leaves pauses longer than the nominal 20 ms
+        await using var pd = new PdUnderTest();
+        var command = BuildPollCommand(sequence: 1, useCrc: true);
+
+        var received = await pd.SendAndReadCommand(command[..5], TimeSpan.FromMilliseconds(40), command[5..]);
+
+        Assert.That(received.Type, Is.EqualTo((byte)CommandType.Poll));
+        Assert.That(received.IsDataCorrect, Is.True);
+    }
+
     [Test]
     public async Task BadCheckCharacterCommandInSecureSession_NaksOnSequenceZeroAndEndsSession()
     {
@@ -214,7 +245,22 @@ internal class PdPacketValidationTest
         public async Task<IncomingMessage> SendAndReadCommand(byte[] frames)
         {
             await Send(frames);
+            return await ReadCommand();
+        }
 
+        /// <summary>
+        /// Sends bytes with a pause between them, and returns the first command that the PD passes on.
+        /// </summary>
+        public async Task<IncomingMessage> SendAndReadCommand(byte[] first, TimeSpan pause, byte[] second)
+        {
+            await Send(first);
+            await Task.Delay(pause);
+            await _acuConnection.WriteAsync(second);
+            return await ReadCommand();
+        }
+
+        private async Task<IncomingMessage> ReadCommand()
+        {
             var completed = await Task.WhenAny(_readTask, Task.Delay(ReplyTimeout));
             Assert.That(completed, Is.SameAs(_readTask), "The PD did not pass on a command");
             return await _readTask;

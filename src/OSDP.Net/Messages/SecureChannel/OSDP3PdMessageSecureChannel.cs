@@ -1,7 +1,5 @@
 using System;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -118,38 +116,11 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
     {
         while (true)
         {
-            var commandBuffer = new Collection<byte>();
-
-            if (!await Bus.WaitForStartOfMessage(_connection, commandBuffer, TimeSpan.FromSeconds(8),
-                    cancellationToken).ConfigureAwait(false))
-            {
-                return null;
-            }
-
-            if (!await Bus.WaitForMessageLength(_connection, commandBuffer, cancellationToken).ConfigureAwait(false))
-            {
-                throw new TimeoutException("Timeout waiting for command message length");
-            }
-
-            ushort messageLength = Bus.ExtractMessageLength(commandBuffer);
-
-            // A length too short to hold a header and check character can only come from line noise, so
-            // resynchronize on the next SOM (OSDP v2.2.2 subclause 5.8)
-            if (messageLength < IncomingMessage.MinimumMessageLength)
-            {
-                Logger?.LogDebug("Discarded a frame with a length of {Length}", messageLength);
-                continue;
-            }
-
-            if (!await Bus.WaitForRestOfMessage(_connection, commandBuffer, messageLength, cancellationToken)
-                    .ConfigureAwait(false))
-            {
-                throw new TimeoutException("Timeout waiting for command of reply message");
-            }
+            var rawCommand = await PdMessageSecureChannel.ReadFrame(_connection, Logger, cancellationToken)
+                .ConfigureAwait(false);
+            if (rawCommand == null) return null;
 
             _commandReceivedTimestamp = Stopwatch.GetTimestamp();
-
-            var rawCommand = commandBuffer.ToArray();
 
             // Checked before parsing, because parsing decrypts the frame and one encrypted for another PD
             // fails to authenticate with this PD's session key
@@ -376,7 +347,7 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
             return null;
         }
 
-        return AllowUnsecured.Contains((CommandType)command.Type)
+        return Array.IndexOf(AllowUnsecured, (CommandType)command.Type) >= 0
             ? null
             : new Nak(ErrorCode.CommunicationSecurityNotMet);
     }

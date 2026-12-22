@@ -409,6 +409,8 @@ them again.
   decrypt the command or process it again. Compare the raw frame, before decryption.
 - A damaged command, one that is out of sequence, or one that fails GCM authentication: answer with an
   unencrypted osdp_NAK (`0x01`, `0x04` or `0x06`) on SQN 0 and end the session, as in OSDP v2.2.2 Annex D.6.
+- A command that stops partway: drop it and look for the next start of message (OSDP v2.2.2 subclause 5.8).
+  The ACU sends it again.
 
 The counter only moves when a message is encrypted, or decrypted successfully.
 

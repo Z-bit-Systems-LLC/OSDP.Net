@@ -15,6 +15,7 @@ namespace OSDP.Net.Connections
 
         private readonly string _portName;
         private SerialPort _serialPort;
+        private UninterruptedReader _reader;
 
         /// <summary>
         /// Baud rates to try when searching for a device: 9600, 19200, 38400, 57600, 115200,
@@ -84,6 +85,7 @@ namespace OSDP.Net.Connections
                 try
                 {
                     serialPort.Open();
+                    _reader = new UninterruptedReader(serialPort.BaseStream);
                     _serialPort = serialPort;
                     IsOpen = true;
                     return;
@@ -188,23 +190,15 @@ namespace OSDP.Net.Connections
                 // When writing to the port, there should be nothing in the buffers.
                 _serialPort.DiscardInBuffer();
                 _serialPort.DiscardOutBuffer();
+                _reader = new UninterruptedReader(_serialPort.BaseStream);
             }
 
             await _serialPort.BaseStream.WriteAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
-        public override async Task<int> ReadAsync(byte[] buffer, CancellationToken token)
-        {
-            var task = _serialPort.BaseStream.ReadAsync(buffer, 0, buffer.Length, token);
-
-            if (await Task.WhenAny(task, Task.Delay(-1, token)) == task)
-            {
-                return await task.ConfigureAwait(false);
-            }
-
-            throw new TimeoutException();
-        }
+        public override Task<int> ReadAsync(byte[] buffer, CancellationToken token) =>
+            _reader.ReadAsync(buffer, token);
 
         /// <inheritdoc />
         public override string ToString()

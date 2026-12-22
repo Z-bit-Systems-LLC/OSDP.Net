@@ -57,6 +57,21 @@ public class OSDP3PdPacketValidationTest
         await AssertEndsSession(pd, command, ErrorCode.BadChecksumOrCrc);
     }
 
+    [TestCase(3)]
+    [TestCase(20)]
+    public async Task CommandThatStopsPartway_IsReadWhenRepeatedInSameSession(int bytesReceived)
+    {
+        await using var pd = await PdUnderTest.StartInSession();
+        var command = pd.Encrypt(2, TurnOffOutput);
+
+        await pd.SendPart(command[..bytesReceived]);
+        await Task.Delay(220); // An ACU waits 200 ms for the reply before it sends the command again
+        var reply = pd.Decrypt(await pd.Send(command));
+
+        Assert.That((ReplyType)reply.Type, Is.EqualTo(ReplyType.OutputStatusReport));
+        Assert.That(pd.Device.OutputControlCount, Is.EqualTo(1));
+    }
+
     [Test]
     public async Task CommandOutOfSequence_EndsSession()
     {
@@ -165,6 +180,8 @@ public class OSDP3PdPacketValidationTest
                 .BuildMessage(_channel).Skip(1).ToArray();
 
         public IncomingMessage Decrypt(byte[] reply) => new(reply, _channel);
+
+        public Task SendPart(byte[] bytes) => _acuConnection.WriteAsync([0xFF, .. bytes]);
 
         public async Task<byte[]> Send(byte[] frame)
         {

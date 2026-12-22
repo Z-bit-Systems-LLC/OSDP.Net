@@ -105,6 +105,7 @@ See [Lost and Damaged Messages](osdp3-overview.md#lost-and-damaged-messages).
 | Lost command, or lost or damaged reply, is recovered in the same session | 5.8, 5.9 | `LostReply_IsSentAgainInSameSession`, `LostCommand_IsSentAgainInSameSession`, `DamagedReply_IsSentAgainInSameSession`, `FramesLostThroughout_EverythingIsDoneOnceInOneSession` | Pass |
 | ACU starts a new session after giving up on an unanswered command | D.6 | `ReplyThatNeverArrives_LeadsToNewSessionForNextCommand` | Pass |
 | PD ends the session for a command that is damaged, out of sequence or does not authenticate | D.6 | `DamagedCommand_EndsSession`, `CommandOutOfSequence_EndsSession`, `CommandEncryptedWithAnotherCounterValue_EndsSession` | Pass |
+| Command that stops partway is received again in the same session | 5.8 | `CommandThatStopsPartway_IsReadWhenRepeatedInSameSession` | Pass |
 
 ### Section 5.5 - Timing (REPLY_DELAY)
 
@@ -120,6 +121,7 @@ See [Lost and Damaged Messages](osdp3-overview.md#lost-and-damaged-messages).
 | IdReport over secure channel | ≤200ms | 500ms | `ReplyDelay_IdReport_WithinSpecLimit_OverSecureChannel` | Pass |
 | DeviceCapabilities over SC | ≤200ms | 500ms | `ReplyDelay_DeviceCapabilities_WithinSpecLimit_OverSecureChannel` | Pass |
 | Secure channel establishment | N/A | 5000ms | `SecureChannelEstablishment_CompletesWithinReasonableTime` | Pass |
+| Command that stops partway is dropped (5.8) | 20ms nominal, adjustable | 150ms | `CommandThatStopsPartway_IsDropped`, `CommandReceivedInPieces_IsAccepted` | Pass |
 
 ### Appendix D - Secure Channel (OSDP-SC)
 
