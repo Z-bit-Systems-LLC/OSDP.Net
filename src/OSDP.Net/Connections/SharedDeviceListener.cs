@@ -86,7 +86,8 @@ internal sealed class SharedDeviceListener : IOsdpConnectionListener
     }
 
     /// <summary>
-    /// Starts giving the device connections on a line.
+    /// Starts giving the device connections on a line. The first is open by the time this returns, so the
+    /// device misses nothing that arrives on the line from then on.
     /// </summary>
     internal void Attach(SharedLine line)
     {
@@ -96,7 +97,11 @@ internal sealed class SharedDeviceListener : IOsdpConnectionListener
 
             var connectionHandler = _connectionHandler;
             var stopToken = _stop.Token;
-            _lineTasks.Add(Task.Run(() => ListenOnLine(line, connectionHandler, stopToken)));
+
+            // Not left to the task, which can start after the next frame has arrived. The connection holds
+            // what it receives until the handler reads it.
+            var connection = OpenConnection(line);
+            _lineTasks.Add(Task.Run(() => ListenOnLine(line, connection, connectionHandler, stopToken)));
         }
     }
 
@@ -129,19 +134,27 @@ internal sealed class SharedDeviceListener : IOsdpConnectionListener
         stop.Dispose();
     }
 
-    private async Task ListenOnLine(SharedLine line, Func<IOsdpConnection, Task> connectionHandler,
-        CancellationToken stopToken)
+    private SharedOsdpConnection OpenConnection(SharedLine line)
     {
-        while (!stopToken.IsCancellationRequested && line.IsActive)
-        {
-            var connection = line.OpenDeviceConnection();
-            _connections.TryAdd(connection, 0);
+        var connection = line.OpenDeviceConnection();
+        _connections.TryAdd(connection, 0);
+        return connection;
+    }
 
+    private async Task ListenOnLine(SharedLine line, SharedOsdpConnection connection,
+        Func<IOsdpConnection, Task> connectionHandler, CancellationToken stopToken)
+    {
+        while (true)
+        {
             try
             {
                 using (stopToken.Register(connection.Shut))
                 {
-                    await connectionHandler(connection).ConfigureAwait(false);
+                    // Already closed if the device or the line stopped before this got to run
+                    if (connection.IsOpen)
+                    {
+                        await connectionHandler(connection).ConfigureAwait(false);
+                    }
                 }
             }
             catch (Exception exception)
@@ -164,6 +177,10 @@ internal sealed class SharedDeviceListener : IOsdpConnectionListener
             {
                 break;
             }
+
+            if (stopToken.IsCancellationRequested || !line.IsActive) break;
+
+            connection = OpenConnection(line);
         }
     }
 }
