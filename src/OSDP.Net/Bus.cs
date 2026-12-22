@@ -571,6 +571,13 @@ namespace OSDP.Net
                 {
                     OnSecureChannelHandshakeFailed(device.Address, SecureChannelHandshakeFailure.Nak);
                 }
+
+                // The PD turned down the server cryptogram, so restart the handshake with a new RND.A rather
+                // than resending the same osdp_SCRYPT (OSDP v2.2.2 Annex D.1.3.4)
+                if (reply.IssuingCommand.Code == (byte)CommandType.ServerCryptogram)
+                {
+                    device.ResetSecureChannelSession();
+                }
             }
 
             switch ((ReplyType)reply.ReplyMessage.Type)

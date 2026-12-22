@@ -275,7 +275,9 @@ namespace OSDP.Net.Messages.SecureChannel
             // in this case we can only send the reply unsecured
             await SendReply(new OutgoingReply(command, reply), reply.Code == (byte)ReplyType.Nak);
 
-            if (command.Type == (byte)CommandType.ServerCryptogram)
+            // Only once the server cryptogram has been accepted. A rejected one leaves the handshake failed
+            // until the ACU starts a new one (OSDP v2.2.2 Annex D.1.3.4).
+            if (reply.Code == (byte)ReplyType.InitialRMac)
             {
                 Context.IsSecurityEstablished = true;
             }
@@ -395,6 +397,10 @@ namespace OSDP.Net.Messages.SecureChannel
             {
                 Logger?.LogWarning("Received unexpected security block type: {SecurityBlockType}",
                     command.SecurityBlockType);
+            }
+            else if (_expectedServerCryptogram == null)
+            {
+                Logger?.LogWarning("Received a server cryptogram without a session challenge before it");
             }
             else if (!serverCryptogram.SequenceEqual(_expectedServerCryptogram))
             {

@@ -126,6 +126,8 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | 4-step handshake with SCBK | D.1 | `SecureChannel_EstablishedWithNonDefaultKey` | Pass |
 | 4-step handshake with SCBK-D | D.1.3 | `SecureChannel_EstablishedWithDefaultKey_InstallMode` | Pass |
 | Key type mismatch detection | D.1.3 | `SecureChannel_FailsWhenKeysMismatch`, `_FailsWhenKeysMismatchReverse` | Pass |
+| Rejected server cryptogram does not establish a session | D.1.3.4 | `ServerCryptogramThatIsRejected_DoesNotEstablishSession`, `ServerCryptogramWithoutChallenge_IsRejected` | Pass |
+| ACU starts a new handshake after its server cryptogram is rejected | D.1.3.4 | `RejectedServerCryptogram_IsFollowedByNewHandshake` | Pass |
 | Commands over secure channel | D.1 | `SecureChannel_CommandsWorkAfterEstablishment` | Pass |
 | Key update via KEYSET, ACU starts a new session with the new key | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully` | Pass |
 | Old key rejected after update | 6.16, D.2.1 | `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |

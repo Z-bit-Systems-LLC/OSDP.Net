@@ -12,7 +12,7 @@ using OSDP.Net.Tests.Utilities;
 namespace OSDP.Net.Tests.IntegrationTests;
 
 /// <summary>
-/// An ACU and a PD that get past a damaged reply in a secure channel session.
+/// An ACU and a PD that get past a damaged reply and a rejected secure channel handshake.
 /// </summary>
 [Category("Integration")]
 public class SecureSessionRecoveryTests
@@ -54,6 +54,33 @@ public class SecureSessionRecoveryTests
         Assert.That(outputReplies, Is.EqualTo(2), "The PD sends its reply again");
         Assert.That(line.Device.OutputControlCount, Is.EqualTo(1), "The PD acts on the command once");
         Assert.That(challenges, Is.EqualTo(1), "The session goes on");
+    }
+
+    /// <summary>
+    /// The handshake has failed once the PD rejects the server cryptogram, so the ACU has to start a new one
+    /// (OSDP v2.2.2 Annex D.1.3.4).
+    /// </summary>
+    [Test]
+    [CancelAfter(20000)]
+    public async Task RejectedServerCryptogram_IsFollowedByNewHandshake()
+    {
+        int challenges = 0;
+        int cryptograms = 0;
+        await using var line = new Line(
+            (code, command) =>
+            {
+                if (code == (byte)CommandType.SessionChallenge) challenges++;
+                if (code != (byte)CommandType.ServerCryptogram || cryptograms++ > 0) return;
+
+                command[^3] ^= 0x01;
+                Message.AddCrc(command);
+            },
+            (_, _) => { });
+
+        await line.WaitForSecureChannel();
+
+        Assert.That(challenges, Is.EqualTo(2));
+        Assert.That(cryptograms, Is.EqualTo(2));
     }
 
     /// <summary>
