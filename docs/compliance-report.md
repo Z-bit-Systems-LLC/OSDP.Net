@@ -136,6 +136,8 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | KEYSET key must be a 16-byte key of type 0x01 | D.2.1 | `KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` | Pass |
 | Install mode → full security | D.7 | `SecurityModeTransition_InstallModeToFullSecurity`, `ClearTextCommandsAfterKeySet_AreTurnedDown`, `ClearTextCommandOnAnotherConnectionAfterKeySet_IsTurnedDown` | Pass |
 | Replaced key ends sessions and handshakes on other connections | D.2.1 | `SessionWithReplacedKeyOnAnotherConnection_Ends`, `HandshakeWithReplacedKeyOnAnotherConnection_CannotBeFinished` | Pass |
+| ACU takes only osdp_CCRYPT for osdp_CHLNG and osdp_RMAC_I for osdp_SCRYPT, apart from osdp_NAK and osdp_BUSY | D.1.3 | `CardReadInReplyToHandshake_IsDropped`, `InitialRMacInReplyToChallenge_DoesNotEstablishSession`, `InitialRMacInReplyToPoll_DoesNotStopPolling` | Pass |
+| ACU takes only an osdp_ACK in the clear in reply to KEYSET | D.1.4 | `CardReadInReplyToKeySet_IsDropped` | Pass |
 | SC re-establishment | D.1 | `SecureChannel_ReEstablishedAfterDisconnect` | Pass |
 | Repeated handshakes | D.1 | `SecureChannel_MultipleHandshakesSucceed` | Pass |
 | Unsecured when not required | 6.3 | `UnsecuredConnection_WorksWhenSecurityNotRequired` | Pass |

@@ -62,6 +62,27 @@ internal class ReplyTracker
     public bool IsReplyToSecureChannelHandshake =>
         _issuingCommand.Code is (byte)CommandType.SessionChallenge or (byte)CommandType.ServerCryptogram;
 
+    /// <summary>
+    /// Whether the type of this reply fits the step of the secure channel handshake that the ACU is at. Only
+    /// osdp_CCRYPT answers osdp_CHLNG, and only osdp_RMAC_I answers osdp_SCRYPT, apart from osdp_NAK and
+    /// osdp_BUSY. Neither answers any other command (OSDP v2.2.2 Annex D.1.3).
+    /// </summary>
+    internal bool FitsSecureChannelHandshake
+    {
+        get
+        {
+            var replyType = (ReplyType)ReplyMessage.Type;
+            return (CommandType)_issuingCommand.Code switch
+            {
+                CommandType.SessionChallenge =>
+                    replyType is ReplyType.CrypticData or ReplyType.Nak or ReplyType.Busy,
+                CommandType.ServerCryptogram =>
+                    replyType is ReplyType.InitialRMac or ReplyType.Nak or ReplyType.Busy,
+                _ => replyType is not (ReplyType.CrypticData or ReplyType.InitialRMac)
+            };
+        }
+    }
+
     internal bool ValidateSecureChannelEstablishment()
     {
         if (!ReplyMessage.SecureCryptogramHasBeenAccepted())

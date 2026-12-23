@@ -326,10 +326,12 @@ namespace OSDP.Net
 
                         // Prevent plain text message replies when secure channel has been established
                         // The busy and Nak reply types are a special case which is allowed to be sent as insecure message on a secure channel
-                        // Workaround for KeySet command sending back a clear text Ack
+                        // Workaround for KeySet command sending back a clear text Ack. No other reply to it is let
+                        // through, since anyone on the line can send one.
                         if (reply.IsValidReply &&
                             reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
-                            device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage && commandMessage.Code != (byte)CommandType.KeySet)
+                            device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage &&
+                            !(commandMessage.Code == (byte)CommandType.KeySet && reply.ReplyMessage.Type == (byte)ReplyType.Ack))
                         {
                             _logger?.LogWarning(
                                 "A plain text message was received when the secure channel had been established");
@@ -545,15 +547,13 @@ namespace OSDP.Net
                 }
             }
 
-            // osdp_CHLNG and osdp_SCRYPT have only the handshake's own replies, NAK and BUSY as
-            // answers. Anything else, such as a card read sent in the clear, comes from a PD that has
-            // not opened the secure channel and must not reach the application as one of its replies.
-            if (reply.IsReplyToSecureChannelHandshake &&
-                reply.ReplyMessage.Type is not ((byte)ReplyType.CrypticData or (byte)ReplyType.InitialRMac
-                    or (byte)ReplyType.Nak or (byte)ReplyType.Busy))
+            // Anything else in reply to the handshake, such as a card read sent in the clear, comes from a PD
+            // that has not opened the secure channel and must not reach the application as one of its replies.
+            // An osdp_RMAC_I out of step would mark the session as established without any session keys.
+            if (!reply.FitsSecureChannelHandshake)
             {
                 _logger?.LogWarning(
-                    $"[{Connection}] Dropping reply 0x{reply.ReplyMessage.Type:X2} from address {reply.ReplyMessage.Address} to a secure channel handshake command");
+                    $"[{Connection}] Dropping reply 0x{reply.ReplyMessage.Type:X2} from address {reply.ReplyMessage.Address} to command 0x{reply.IssuingCommand.Code:X2}, which does not fit the secure channel handshake");
                 return;
             }
 
