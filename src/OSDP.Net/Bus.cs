@@ -601,8 +601,9 @@ namespace OSDP.Net
             {
                 var errorCode = (ErrorCode)reply.ReplyMessage.Payload.First();
                 if ((device.IsSecurityEstablished &&
-                    errorCode is ErrorCode.DoesNotSupportSecurityBlock or ErrorCode.CommunicationSecurityNotMet
-                        or ErrorCode.UnableToProcessCommand) ||
+                     (errorCode is ErrorCode.DoesNotSupportSecurityBlock or ErrorCode.CommunicationSecurityNotMet ||
+                      // This only turns down the command, unless it is unencrypted: the PD has lost the session
+                      (errorCode == ErrorCode.UnableToProcessCommand && !reply.ReplyMessage.IsSecureMessage))) ||
                     errorCode == ErrorCode.UnexpectedSequenceNumber ||
                     // The PD never got to decrypt the command, so its message counter is behind the ACU's
                     (device.IsSecurityEstablished && device.MessageSecureChannel.IsOSDP3 &&

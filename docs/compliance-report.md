@@ -141,6 +141,7 @@ See [Lost and Damaged Messages](osdp3-overview.md#lost-and-damaged-messages).
 | Rejected server cryptogram does not establish a session | D.1.3.4 | `ServerCryptogramThatIsRejected_DoesNotEstablishSession`, `ServerCryptogramWithoutChallenge_IsRejected` | Pass |
 | ACU starts a new handshake after its server cryptogram is rejected | D.1.3.4 | `RejectedServerCryptogram_IsFollowedByNewHandshake` | Pass |
 | Server cryptogram is accepted once for each challenge | D.1.3 | `ServerCryptogramFromAnEarlierHandshake_IsRejected` | Pass |
+| ACU keeps the session after the PD refuses a command, unless the osdp_NAK is unencrypted | Table 47, D.1 | `CommandThePdCannotProcess_IsTurnedDownInSameSession`, `UnencryptedNakThatPdCannotProcessCommand_IsFollowedByNewSession` | Pass |
 | Commands over secure channel | D.1 | `SecureChannel_CommandsWorkAfterEstablishment` | Pass |
 | Key update via KEYSET, ACU starts a new session with the new key (OSDP 2 and OSDP 3) | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully` | Pass |
 | Old key rejected after update (OSDP 2 and OSDP 3) | 6.16, D.2.1 | `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |
