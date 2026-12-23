@@ -426,10 +426,7 @@ namespace OSDP.Net.Messages.SecureChannel
             }
             else
             {
-                var crypto = Context.CreateCypher(true, Context.SMac1);
-                Context.RMac = SecurityContext.GenerateKey(crypto, serverCryptogram);
-                crypto.Key = Context.SMac2;
-                Context.RMac = SecurityContext.GenerateKey(crypto, Context.RMac);
+                Context.RMac = Context.GenerateInitialRMac(serverCryptogram);
 
                 return new InitialRMac(Context.RMac, true);
             }

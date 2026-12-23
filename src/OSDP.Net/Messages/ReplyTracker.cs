@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading;
+using OSDP.Net.Messages.SecureChannel;
 using OSDP.Net.Model.CommandData;
 
 namespace OSDP.Net.Messages;
@@ -86,6 +87,14 @@ internal class ReplyTracker
     internal bool ValidateSecureChannelEstablishment()
     {
         if (!ReplyMessage.SecureCryptogramHasBeenAccepted())
+        {
+            return false;
+        }
+
+        // Anyone on the line can send an osdp_RMAC_I. Without the right value, the PD has not shown that it has
+        // the key, and the session would not work.
+        if (_device.MessageSecureChannel is ACUMessageSecureChannel channel &&
+            !channel.IsExpectedInitialRMac(ReplyMessage.Payload))
         {
             return false;
         }

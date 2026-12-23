@@ -35,7 +35,7 @@ public class UnauthenticatedReplyTests
         int replacedReplies = 0;
         await using var line = new Line((code, reply) =>
         {
-            if (code == (byte)replaced && replacedReplies++ == 0) ReplaceWithClearCardRead(reply);
+            if (code == (byte)replaced && replacedReplies++ == 0) ReplaceWithClearReply(reply, ReplyType.RawReaderData);
         });
 
         await line.WaitForSecureChannel();
@@ -44,8 +44,8 @@ public class UnauthenticatedReplyTests
         Assert.That(line.CardReads, Is.Zero);
     }
 
-    [Test]
-    public async Task CardReadInReplyToKeySet_IsDropped()
+    [TestCase(ReplyType.RawReaderData)]
+    public async Task ClearTextReplyToKeySet_IsNotTaken(ReplyType forged)
     {
         bool isKeySetReply = false;
         await using var line = new Line((_, reply) =>
@@ -53,17 +53,47 @@ public class UnauthenticatedReplyTests
             if (!isKeySetReply) return;
 
             isKeySetReply = false;
-            ReplaceWithClearCardRead(reply);
+            ReplaceWithClearReply(reply, forged);
         });
-        line.Device.KeySetHandled = () => isKeySetReply = true;
+        // The PD turns the key down, so like one that never got the command it stays with its current key
+        line.Device.KeySetHandler = () =>
+        {
+            isKeySetReply = true;
+            return new Nak(ErrorCode.UnableToProcessCommand);
+        };
         await line.WaitForSecureChannel();
 
-        // Left to time out, as the ACU does not take the replaced reply for the one to this command
-        _ = line.Panel.EncryptionKeySet(line.ConnectionId, DeviceAddress,
+        var keySet = line.Panel.EncryptionKeySet(line.ConnectionId, DeviceAddress,
             new EncryptionKeyConfiguration(KeyType.SecureChannelBaseKey, NewKey));
 
         await AssertCompletes(line.SessionEnded, "The ACU should end the session over a reply in the clear");
+        await AssertCompletes(line.NewSessionStarted, "The ACU should start a new session with its current key");
+        Assert.That(keySet.IsCompleted, Is.False, "The forged reply was taken for the one to the command");
         Assert.That(line.CardReads, Is.Zero);
+    }
+
+    /// <summary>
+    /// Only a PD with the key can calculate the initial R-MAC, so any other value must not bring the secure
+    /// channel up, nor leave the ACU unable to go on.
+    /// </summary>
+    [TestCase(0, false, TestName = "ForgedInitialRMac_DoesNotEstablishSession(empty, on SQN zero)")]
+    [TestCase(16, false, TestName = "ForgedInitialRMac_DoesNotEstablishSession(wrong value, on SQN zero)")]
+    [TestCase(16, true, TestName = "ForgedInitialRMac_DoesNotEstablishSession(wrong value)")]
+    public async Task ForgedInitialRMac_DoesNotEstablishSession(int length, bool keepSequence)
+    {
+        int initialRMacs = 0;
+        await using var line = new Line((code, reply) =>
+        {
+            if (code != (byte)ReplyType.InitialRMac || initialRMacs++ > 0) return;
+
+            ReplaceInitialRMac(reply, length, keepSequence);
+        });
+
+        await line.WaitForSecureChannel();
+        await line.Panel.IdReport(line.ConnectionId, DeviceAddress);
+
+        Assert.That(initialRMacs, Is.EqualTo(2), "The ACU starts a new handshake");
+        Assert.That(line.SecureReports, Is.EqualTo(1), "The forged osdp_RMAC_I does not bring the channel up");
     }
 
     /// <summary>
@@ -119,21 +149,43 @@ public class UnauthenticatedReplyTests
     }
 
     /// <summary>
-    /// Overwrites a reply with a clear-text osdp_RAW of the same length and with the same sequence number.
+    /// Overwrites a reply with a clear-text one of the same length and with the same sequence number. An
+    /// osdp_RAW is filled up with card data, and an osdp_ACK with bytes that the ACU ignores.
     /// </summary>
-    private static void ReplaceWithClearCardRead(byte[] reply)
+    private static void ReplaceWithClearReply(byte[] reply, ReplyType type)
     {
         const int typeIndex = AlteringConnection.ControlByteIndex + 1;
         const int cardDataIndex = typeIndex + 5;
         const int crcLength = 2;
-        int bitCount = (reply.Length - cardDataIndex - crcLength) * 8;
 
         reply[AlteringConnection.ControlByteIndex] &= unchecked((byte)~SecurityBlockFlag);
         reply.AsSpan(typeIndex).Clear();
-        reply[typeIndex] = (byte)ReplyType.RawReaderData;
-        reply[typeIndex + 3] = (byte)bitCount;
-        reply[typeIndex + 4] = (byte)(bitCount >> 8);
+        reply[typeIndex] = (byte)type;
+        if (type == ReplyType.RawReaderData)
+        {
+            int bitCount = (reply.Length - cardDataIndex - crcLength) * 8;
+            reply[typeIndex + 3] = (byte)bitCount;
+            reply[typeIndex + 4] = (byte)(bitCount >> 8);
+        }
+
         Message.AddCrc(reply);
+    }
+
+    /// <summary>
+    /// Overwrites the value in an osdp_RMAC_I with a wrong one, which can be shorter. The bytes left over
+    /// follow the frame as line noise.
+    /// </summary>
+    private static void ReplaceInitialRMac(byte[] reply, int length, bool keepSequence)
+    {
+        const byte sequenceBits = 0x03;
+        const int valueIndex = AlteringConnection.ControlByteIndex + 5;
+        const int crcLength = 2;
+        int frameLength = valueIndex + length + crcLength;
+
+        if (!keepSequence) reply[AlteringConnection.ControlByteIndex] &= unchecked((byte)~sequenceBits);
+        reply[2] = (byte)frameLength;
+        reply.AsSpan(valueIndex).Clear();
+        Message.AddCrc(reply.AsSpan(0, frameLength));
     }
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -148,9 +200,11 @@ public class UnauthenticatedReplyTests
     {
         private readonly TaskCompletionSource _secureChannelEstablished = NewSignal();
         private readonly TaskCompletionSource _sessionEnded = NewSignal();
+        private readonly TaskCompletionSource _newSessionStarted = NewSignal();
         private readonly LoopbackOsdpConnection _acuEnd;
         private readonly SingleConnectionListener _listener;
         private int _cardReads;
+        private int _secureReports;
 
         public Line(Action<byte, byte[]> alterReply)
         {
@@ -167,10 +221,16 @@ public class UnauthenticatedReplyTests
             Panel.RawCardDataReplyReceived += (_, _) => Interlocked.Increment(ref _cardReads);
             Panel.ConnectionStatusChanged += (_, e) =>
             {
-                if (e.IsConnected && e.IsSecureChannelEstablished) _secureChannelEstablished.TrySetResult();
+                if (e.IsSecureChannelEstablished) Interlocked.Increment(ref _secureReports);
+
                 if (_secureChannelEstablished.Task.IsCompleted && !e.IsSecureChannelEstablished)
                 {
                     _sessionEnded.TrySetResult();
+                }
+                else if (e.IsConnected && e.IsSecureChannelEstablished)
+                {
+                    _secureChannelEstablished.TrySetResult();
+                    if (_sessionEnded.Task.IsCompleted) _newSessionStarted.TrySetResult();
                 }
             };
         }
@@ -187,6 +247,16 @@ public class UnauthenticatedReplyTests
         /// Completes when the ACU reports that the secure channel it had set up is gone.
         /// </summary>
         public Task SessionEnded => _sessionEnded.Task;
+
+        /// <summary>
+        /// Completes when the ACU reports a secure channel again after that.
+        /// </summary>
+        public Task NewSessionStarted => _newSessionStarted.Task;
+
+        /// <summary>
+        /// How many times the ACU has reported a secure channel.
+        /// </summary>
+        public int SecureReports => _secureReports;
 
         public async Task WaitForSecureChannel()
         {
@@ -209,14 +279,11 @@ public class UnauthenticatedReplyTests
     private sealed class KeySetDevice(DeviceConfiguration config) : TestDevice(config, null)
     {
         /// <summary>
-        /// Called when the PD has accepted a key, right before it replies.
+        /// Handles an osdp_KEYSET, right before the PD replies.
         /// </summary>
-        public Action KeySetHandled { get; set; }
+        public Func<PayloadData> KeySetHandler { get; set; }
 
-        protected override PayloadData HandleKeySettings(EncryptionKeyConfiguration commandPayload)
-        {
-            KeySetHandled?.Invoke();
-            return base.HandleKeySettings(commandPayload);
-        }
+        protected override PayloadData HandleKeySettings(EncryptionKeyConfiguration commandPayload) =>
+            KeySetHandler?.Invoke() ?? base.HandleKeySettings(commandPayload);
     }
 }

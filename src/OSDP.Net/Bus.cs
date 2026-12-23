@@ -615,7 +615,7 @@ namespace OSDP.Net
                 case ReplyType.InitialRMac:
                     if (!reply.ValidateSecureChannelEstablishment())
                     {
-                        _logger?.LogError($"[{Connection}] Cryptogram not accepted by address {reply.ReplyMessage.Address}");
+                        _logger?.LogError($"[{Connection}] Cryptogram not accepted by address {reply.ReplyMessage.Address}, or its initial R-MAC is not valid");
 
                         // Restart the handshake with a new RND.A rather than resending the same osdp_SCRYPT
                         device.ResetSecureChannelSession();
@@ -950,7 +950,8 @@ namespace OSDP.Net
             KeyTypeMismatch,
 
             /// <summary>
-            /// The PD reported in osdp_RMAC_I that it didn't accept the server cryptogram.
+            /// The PD reported in osdp_RMAC_I that it didn't accept the server cryptogram, or the initial R-MAC in
+            /// it doesn't match the key the ACU used.
             /// </summary>
             ServerCryptogramRejected
         }

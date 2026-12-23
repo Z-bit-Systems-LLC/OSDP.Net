@@ -1,4 +1,5 @@
-﻿using NUnit.Framework;
+﻿using System;
+using NUnit.Framework;
 using OSDP.Net.Messages.SecureChannel;
 
 namespace OSDP.Net.Tests.Messages.SecureChannel
@@ -20,6 +21,20 @@ namespace OSDP.Net.Tests.Messages.SecureChannel
                 Assert.That(new SecurityContext(defaultKey).IsUsingDefaultKey, Is.True, "with local def key");
                 Assert.That(new SecurityContext(nonDefaultKey).IsUsingDefaultKey, Is.False, "non-def key");
             });
+        }
+
+        [Test]
+        public void InitialRMac_IsTheOneInTheSpecificationExample()
+        {
+            // Values from the example session with SCBK-D in OSDP v2.2.2 Annex E
+            var context = new SecurityContext(SecurityContext.DefaultKey);
+            Convert.FromHexString("B0B1B2B3B4B5B6B7").CopyTo(context.ServerRandomNumber, 0);
+            context.InitializeACU(Convert.FromHexString("A0A1A2A3A4A5A6A7"),
+                Convert.FromHexString("FDE5D2F428EC16312471EA3C02BD7796"));
+
+            var initialRMac = context.GenerateInitialRMac(context.ServerCryptogram);
+
+            Assert.That(Convert.ToHexString(initialRMac), Is.EqualTo("B2A30057EB98BA2229EC1F875662B524"));
         }
 
         [Test]
