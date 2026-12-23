@@ -12,7 +12,7 @@ using OSDP.Net.Tests.Utilities;
 namespace OSDP.Net.Tests.IntegrationTests;
 
 /// <summary>
-/// An ACU and a PD that get past a damaged reply and a rejected secure channel handshake.
+/// An ACU and a PD that get past a damaged reply, a rejected secure channel handshake and a refused command.
 /// </summary>
 [Category("Integration")]
 public class SecureSessionRecoveryTests
@@ -21,6 +21,8 @@ public class SecureSessionRecoveryTests
 
     private static readonly OutputControls TurnOffOutput =
         new([new OutputControl(0, OutputControlCode.PermanentStateOffAbortTimedOperation, 0)]);
+
+    private static readonly ReaderBuzzerControl Beep = new(0, ToneCode.Default, 1, 1, 1);
 
     /// <summary>
     /// The ACU asks for a damaged reply again on the same SQN (OSDP v2.2.2 subclause 7.1). It can't go by any
@@ -81,6 +83,69 @@ public class SecureSessionRecoveryTests
 
         Assert.That(challenges, Is.EqualTo(2));
         Assert.That(cryptograms, Is.EqualTo(2));
+    }
+
+    /// <summary>
+    /// An osdp_NAK 0x09 turns down the parameters of one command (OSDP v2.2.2 Table 47). It says nothing about
+    /// the session, so the ACU has no reason to start a new one.
+    /// </summary>
+    [Test]
+    [CancelAfter(20000)]
+    public async Task CommandThePdCannotProcess_IsTurnedDownInSameSession()
+    {
+        int challenges = 0;
+        await using var line = new Line(
+            (code, _) =>
+            {
+                if (code == (byte)CommandType.SessionChallenge) challenges++;
+            },
+            (_, _) => { });
+        await line.WaitForSecureChannel();
+
+        var exception = await Assert.ThrowsAsync<NackReplyException>(() =>
+            line.Panel.ReaderBuzzerControl(line.ConnectionId, DeviceAddress, Beep));
+        var result = await line.Panel.OutputControl(line.ConnectionId, DeviceAddress, TurnOffOutput);
+
+        Assert.That(exception!.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
+        Assert.That(result.ReplyData.OutputStatuses, Is.EqualTo(new[] { false }));
+        Assert.That(challenges, Is.EqualTo(1), "The session goes on");
+    }
+
+    /// <summary>
+    /// The PD may not send this osdp_NAK unencrypted during a session (OSDP v2.2.2 Annex D), so one that does
+    /// has lost the session and the ACU has to start a new one.
+    /// </summary>
+    [Test]
+    [CancelAfter(20000)]
+    public async Task UnencryptedNakThatPdCannotProcessCommand_IsFollowedByNewSession()
+    {
+        int challenges = 0;
+        int outputReplies = 0;
+        await using var line = new Line(
+            (code, _) =>
+            {
+                if (code == (byte)CommandType.SessionChallenge) challenges++;
+            },
+            (code, reply) =>
+            {
+                if (code != (byte)ReplyType.OutputStatusReport || outputReplies++ > 0) return;
+
+                // The error code can be followed by completion codes, so the frame keeps its length
+                reply[AlteringConnection.ControlByteIndex] &= 0xF7;
+                reply.AsSpan(AlteringConnection.ControlByteIndex + 1).Clear();
+                reply[AlteringConnection.ControlByteIndex + 1] = (byte)ReplyType.Nak;
+                reply[AlteringConnection.ControlByteIndex + 2] = (byte)ErrorCode.UnableToProcessCommand;
+                Message.AddCrc(reply);
+            });
+        await line.WaitForSecureChannel();
+
+        var exception = await Assert.ThrowsAsync<NackReplyException>(() =>
+            line.Panel.OutputControl(line.ConnectionId, DeviceAddress, TurnOffOutput));
+        var result = await line.Panel.OutputControl(line.ConnectionId, DeviceAddress, TurnOffOutput);
+
+        Assert.That(exception!.Reply.ErrorCode, Is.EqualTo(ErrorCode.UnableToProcessCommand));
+        Assert.That(result.ReplyData.OutputStatuses, Is.EqualTo(new[] { false }));
+        Assert.That(challenges, Is.EqualTo(2), "The ACU starts a new session");
     }
 
     /// <summary>
@@ -147,7 +212,8 @@ public class SecureSessionRecoveryTests
     }
 
     /// <summary>
-    /// A PD that answers osdp_OUT with osdp_OSTATR, which tells its reply apart from the osdp_ACK to a poll.
+    /// A PD that answers osdp_OUT with osdp_OSTATR, which tells its reply apart from the osdp_ACK to a poll, and
+    /// that can't process any osdp_BUZ.
     /// </summary>
     private sealed class OutputDevice(DeviceConfiguration config, ILoggerFactory loggerFactory)
         : TestDevice(config, loggerFactory)
@@ -161,5 +227,8 @@ public class SecureSessionRecoveryTests
             Interlocked.Increment(ref _outputControlCount);
             return new OutputStatus([false]);
         }
+
+        protected override PayloadData HandleBuzzerControl(ReaderBuzzerControl commandPayload) =>
+            new Nak(ErrorCode.UnableToProcessCommand);
     }
 }
