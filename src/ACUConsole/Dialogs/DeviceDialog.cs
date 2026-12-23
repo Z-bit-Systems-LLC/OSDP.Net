@@ -41,6 +41,10 @@ namespace ACUConsole.Dialogs
             var result = new DeviceInput { WasCancelled = true };
             bool isEdit = deviceToEdit != null;
 
+            byte[] currentKey = deviceToEdit?.SecureChannelKey ?? DeviceSetting.DefaultKey;
+            bool usesDefaultKey = currentKey.SequenceEqual(DeviceSetting.DefaultKey);
+            string installedKeyText = usesDefaultKey ? string.Empty : Convert.ToHexString(currentKey);
+
             var nameTextField = new TextField { X = 15, Y = 1, Width = 35, Text = deviceToEdit?.Name ?? string.Empty };
             var addressTextField = new TextField { X = 15, Y = 3, Width = 35, Text = deviceToEdit?.Address.ToString() ?? string.Empty };
             var useCrcCheckBox = new CheckBox
@@ -53,10 +57,24 @@ namespace ACUConsole.Dialogs
                 X = 1, Y = 6, Text = "Use Secure Channel",
                 Value = (deviceToEdit?.UseSecureChannel ?? true) ? CheckState.Checked : CheckState.UnChecked
             };
+            var useDefaultKeyCheckBox = new CheckBox
+            {
+                X = 1, Y = 7, Text = "Use Default Key (Install Mode)",
+                Value = usesDefaultKey ? CheckState.Checked : CheckState.UnChecked
+            };
             var keyTextField = new TextField
             {
-                X = 15, Y = 8, Width = 35,
-                Text = Convert.ToHexString(deviceToEdit?.SecureChannelKey ?? DeviceSetting.DefaultKey)
+                X = 15, Y = 9, Width = 35, Enabled = !usesDefaultKey, Text = Convert.ToHexString(currentKey)
+            };
+
+            // The default key is well known, so there is nothing to enter. Keep the device's own key in case the
+            // option is turned off again.
+            useDefaultKeyCheckBox.ValueChanged += (_, _) =>
+            {
+                bool useDefaultKey = useDefaultKeyCheckBox.Value == CheckState.Checked;
+                if (useDefaultKey) installedKeyText = keyTextField.Text;
+                keyTextField.Text = useDefaultKey ? Convert.ToHexString(DeviceSetting.DefaultKey) : installedKeyText;
+                keyTextField.Enabled = !useDefaultKey;
             };
 
             void PrimaryButtonClicked()
@@ -124,7 +142,8 @@ namespace ACUConsole.Dialogs
                       new Label { X = 1, Y = 3, Text = "Address:" }, addressTextField,
                       useCrcCheckBox,
                       useSecureChannelCheckBox,
-                      new Label { X = 1, Y = 8, Text = "Secure Key:" }, keyTextField);
+                      useDefaultKeyCheckBox,
+                      new Label { X = 1, Y = 9, Text = "Secure Key:" }, keyTextField);
             dialog.AddButton(cancelButton);
             dialog.AddButton(primaryButton);
             nameTextField.SetFocus();
