@@ -44,7 +44,11 @@ public class UnauthenticatedReplyTests
         Assert.That(line.CardReads, Is.Zero);
     }
 
+    /// <summary>
+    /// An osdp_ACK that the PD did not send would make the ACU change to a key that the PD does not have.
+    /// </summary>
     [TestCase(ReplyType.RawReaderData)]
+    [TestCase(ReplyType.Ack)]
     public async Task ClearTextReplyToKeySet_IsNotTaken(ReplyType forged)
     {
         bool isKeySetReply = false;

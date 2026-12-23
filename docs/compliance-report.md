@@ -138,7 +138,7 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | Replaced key ends sessions and handshakes on other connections | D.2.1 | `SessionWithReplacedKeyOnAnotherConnection_Ends`, `HandshakeWithReplacedKeyOnAnotherConnection_CannotBeFinished` | Pass |
 | ACU takes only osdp_CCRYPT for osdp_CHLNG and osdp_RMAC_I for osdp_SCRYPT, apart from osdp_NAK and osdp_BUSY | D.1.3 | `CardReadInReplyToHandshake_IsDropped`, `InitialRMacInReplyToChallenge_DoesNotEstablishSession`, `InitialRMacInReplyToPoll_DoesNotStopPolling` | Pass |
 | ACU checks the initial R-MAC before it takes the session as established | D.3.2 | `ForgedInitialRMac_DoesNotEstablishSession`, `InitialRMac_IsTheOneInTheSpecificationExample` | Pass |
-| ACU takes only an osdp_ACK in the clear in reply to KEYSET | D.1.4 | `ClearTextReplyToKeySet_IsNotTaken` | Pass |
+| ACU takes no osdp_ACK or report in the clear in reply to KEYSET during a session | D.1.4 | `ClearTextReplyToKeySet_IsNotTaken` | Pass |
 | SC re-establishment | D.1 | `SecureChannel_ReEstablishedAfterDisconnect` | Pass |
 | Repeated handshakes | D.1 | `SecureChannel_MultipleHandshakesSucceed` | Pass |
 | Unsecured when not required | 6.3 | `UnsecuredConnection_WorksWhenSecurityNotRequired` | Pass |

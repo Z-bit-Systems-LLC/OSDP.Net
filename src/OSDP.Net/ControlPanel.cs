@@ -681,6 +681,9 @@ namespace OSDP.Net
         /// PD accepts the key on a secure channel, the control panel ends the current session and starts a new one
         /// with the new key. The PD keeps using its old key until then. Commands sent in the meantime wait for the
         /// new session.
+        /// An acknowledgement sent in the clear during a session is not accepted, since anyone on the line can send
+        /// one, so this times out. If the PD itself sent it, the PD has the new key and the device has to be added
+        /// again with that key.
         /// </remarks>
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>
