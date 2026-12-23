@@ -496,6 +496,16 @@ public class MessageSpyTest
             // Assert
             Assert.That(message.SecureCryptogramHasBeenAccepted(), Is.EqualTo(expected));
         }
+
+        [Test]
+        public void SecureCryptogramHasBeenAccepted_IsFalseWithoutSecurityBlock()
+        {
+            const string rmacWithoutSecurityBlock = "53-80-08-00-07-78-00-00";
+
+            var message = new MessageSpy().ParseReply(BinaryUtils.HexToBytes(rmacWithoutSecurityBlock).ToArray());
+
+            Assert.That(message.SecureCryptogramHasBeenAccepted(), Is.False);
+        }
     }
 
     [TestFixture]

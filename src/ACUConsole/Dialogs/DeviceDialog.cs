@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using ACUConsole.Configuration;
@@ -54,6 +55,20 @@ namespace ACUConsole.Dialogs
             var result = new DeviceInput { WasCancelled = true };
             bool isEdit = deviceToEdit != null;
 
+            byte[] currentKey = deviceToEdit?.SecureChannelKey ?? DeviceSetting.DefaultKey;
+            var shownVersion = deviceToEdit?.SecureChannelVersion ?? SecureChannelVersion.OSDP2;
+            bool usesDefaultKey = shownVersion == SecureChannelVersion.OSDP3 ||
+                                  currentKey.SequenceEqual(DeviceSetting.DefaultKey);
+            var enteredKeys = new Dictionary<SecureChannelVersion, string>
+            {
+                [SecureChannelVersion.OSDP2] = string.Empty,
+                [SecureChannelVersion.OSDP3] = Convert.ToHexString(DefaultOSDP3Key)
+            };
+            if (shownVersion == SecureChannelVersion.OSDP3 || !usesDefaultKey)
+            {
+                enteredKeys[shownVersion] = Convert.ToHexString(currentKey);
+            }
+
             var nameTextField = new TextField { X = 15, Y = 1, Width = 35, Text = deviceToEdit?.Name ?? string.Empty };
             var addressTextField = new TextField { X = 15, Y = 3, Width = 35, Text = deviceToEdit?.Address.ToString() ?? string.Empty };
             var useCrcCheckBox = new CheckBox
@@ -79,25 +94,37 @@ namespace ACUConsole.Dialogs
             scVersionComboBox.Text =
                 SecureChannelVersions[deviceToEdit?.SecureChannelVersion == SecureChannelVersion.OSDP3 ? 1 : 0];
 
-            var keyTextField = new TextField
+            var useDefaultKeyCheckBox = new CheckBox
             {
-                X = 15, Y = 10, Width = 35,
-                Text = Convert.ToHexString(deviceToEdit?.SecureChannelKey ?? DeviceSetting.DefaultKey)
+                X = 1, Y = 10, Text = "Use Default Key (Install Mode)",
+                Value = usesDefaultKey ? CheckState.Checked : CheckState.UnChecked
             };
+            var keyTextField = new TextField { X = 15, Y = 12, Width = 35, Enabled = false };
 
             SecureChannelVersion SelectedVersion() =>
                 scVersionComboBox.Text == SecureChannelVersions[1]
                     ? SecureChannelVersion.OSDP3
                     : SecureChannelVersion.OSDP2;
 
-            // Changing the version swaps in that version's default key; the edited device's own key is
-            // only shown until then. Attached after setting the initial version so it is not replaced.
-            scVersionComboBox.TextChanged += (_, _) =>
+            // The OSDP 2 default key is well known, so there is nothing to enter, and OSDP 3 has no such key. What
+            // was entered is kept for when the option or the version is changed back.
+            void ShowKey()
             {
-                keyTextField.Text = SelectedVersion() == SecureChannelVersion.OSDP3
-                    ? Convert.ToHexString(DefaultOSDP3Key)
-                    : Convert.ToHexString(DeviceSetting.DefaultKey);
-            };
+                if (keyTextField.Enabled) enteredKeys[shownVersion] = keyTextField.Text;
+
+                shownVersion = SelectedVersion();
+                bool hasDefaultKey = shownVersion == SecureChannelVersion.OSDP2;
+                bool useDefaultKey = hasDefaultKey && useDefaultKeyCheckBox.Value == CheckState.Checked;
+                useDefaultKeyCheckBox.Visible = hasDefaultKey;
+                keyTextField.Enabled = !useDefaultKey;
+                keyTextField.Text = useDefaultKey
+                    ? Convert.ToHexString(DeviceSetting.DefaultKey)
+                    : enteredKeys[shownVersion];
+            }
+
+            ShowKey();
+            useDefaultKeyCheckBox.ValueChanged += (_, _) => ShowKey();
+            scVersionComboBox.TextChanged += (_, _) => ShowKey();
 
             void PrimaryButtonClicked()
             {
@@ -172,7 +199,8 @@ namespace ACUConsole.Dialogs
                       useCrcCheckBox,
                       useSecureChannelCheckBox,
                       new Label { X = 1, Y = 8, Text = "SC Version:" }, scVersionComboBox,
-                      new Label { X = 1, Y = 10, Text = "Secure Key:" }, keyTextField);
+                      useDefaultKeyCheckBox,
+                      new Label { X = 1, Y = 12, Text = "Secure Key:" }, keyTextField);
             dialog.AddButton(cancelButton);
             dialog.AddButton(primaryButton);
             nameTextField.SetFocus();

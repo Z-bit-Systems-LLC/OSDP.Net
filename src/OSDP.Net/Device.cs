@@ -25,7 +25,8 @@ public class Device : IDisposable
     private readonly ConcurrentQueue<PayloadData> _pendingPollReplies = new();
 
     private volatile int _connectionContextCounter;
-    private DeviceConfiguration _deviceConfiguration;
+    private readonly object _deviceConfigurationLock = new();
+    private volatile DeviceConfiguration _deviceConfiguration;
     private IOsdpConnectionListener _connectionListener;
     private CancellationTokenSource _cancellationTokenSource;
     private DateTime _lastValidReceivedCommand = DateTime.MinValue;
@@ -115,6 +116,8 @@ public class Device : IDisposable
                         ? SecurityMode.Unsecured
                         : SecurityMode.FullSecurity,
                     AllowUnsecured = EffectiveAllowUnsecured(),
+                    GetDeviceKey = () => _deviceConfiguration.SecurityKey,
+                    IsSecurityRequired = () => _deviceConfiguration.RequireSecurity,
                 };
 
                 await RunClientLoop(channel, incomingConnection, currentContextCount);
@@ -133,6 +136,7 @@ public class Device : IDisposable
                         ? SecurityMode.InstallMode
                         : SecurityMode.FullSecurity,
                     AllowUnsecured = EffectiveAllowUnsecured(),
+                    GetDeviceKey = () => _deviceConfiguration.SecurityKey,
                 };
 
                 await RunClientLoop(channel, incomingConnection, currentContextCount);
@@ -496,7 +500,9 @@ public class Device : IDisposable
     /// type 0x01 for OSDP 2, or a 32-byte key of type 0x02 for OSDP 3. Any other key is turned down with
     /// an osdp_NAK 0x09 before this is called.
     /// NOTE: The current secure channel session continues with the previous key until the ACU starts
-    /// a new one. An OSDP.Net ACU does that as soon as it receives the Ack.
+    /// a new one. An OSDP.Net ACU does that as soon as it receives the Ack. Sessions on other connections to
+    /// the device end. Once the device has a key other than the default one, it leaves installation mode and
+    /// accepts only the commands in <see cref="DeviceConfiguration.AllowUnsecured"/> outside a session.
     /// </summary>
     /// <param name="commandPayload">The key settings command payload.</param>
     /// <returns>
@@ -839,9 +845,14 @@ public class Device : IDisposable
 
     private void UpdateDeviceConfig(Action<DeviceConfiguration> updateAction, bool resetConnection = false)
     {
-        var configCopy = _deviceConfiguration.Clone();
-        updateAction(configCopy);
-        _deviceConfiguration = configCopy;
+        // Each connection handles its commands on its own, so without the lock a change made on one could be
+        // lost to a change made on another
+        lock (_deviceConfigurationLock)
+        {
+            var configCopy = _deviceConfiguration.Clone();
+            updateAction(configCopy);
+            _deviceConfiguration = configCopy;
+        }
 
         if (resetConnection)
         {

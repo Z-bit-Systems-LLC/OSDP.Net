@@ -367,12 +367,11 @@ namespace OSDP.Net
 
                         // Prevent plain text message replies when secure channel has been established
                         // The busy and Nak reply types are a special case which is allowed to be sent as insecure message on a secure channel
-                        // Workaround for KeySet command sending back a clear text Ack. Not in OSDP 3, where anyone on
-                        // the line could send that Ack to have the ACU change to a key that the PD does not have.
+                        // That includes the Ack to a KeySet command. Anyone on the line can send one in the clear, and the
+                        // ACU would change to a key that the PD does not have.
                         if (reply.IsValidReply &&
                             reply.ReplyMessage.Type != (byte)ReplyType.Busy && reply.ReplyMessage.Type != (byte)ReplyType.Nak && device.UseSecureChannel &&
-                            device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage &&
-                            (commandMessage.Code != (byte)CommandType.KeySet || device.MessageSecureChannel.IsOSDP3))
+                            device.IsSecurityEstablished && !reply.ReplyMessage.IsSecureMessage)
                         {
                             _logger?.LogWarning(
                                 "A plain text message was received when the secure channel had been established");
@@ -588,6 +587,16 @@ namespace OSDP.Net
                 }
             }
 
+            // Anything else in reply to the handshake, such as a card read sent in the clear, comes from a PD
+            // that has not opened the secure channel and must not reach the application as one of its replies.
+            // An osdp_RMAC_I out of step would mark the session as established without any session keys.
+            if (!reply.FitsSecureChannelHandshake)
+            {
+                _logger?.LogWarning(
+                    $"[{Connection}] Dropping reply 0x{reply.ReplyMessage.Type:X2} from address {reply.ReplyMessage.Address} to command 0x{reply.IssuingCommand.Code:X2}, which does not fit the secure channel handshake");
+                return;
+            }
+
             if (reply.ReplyMessage.Type != (byte)ReplyType.Busy)
             {
                 device.ValidReplyHasBeenReceived(reply.ReplyMessage.Sequence);
@@ -649,7 +658,7 @@ namespace OSDP.Net
                 case ReplyType.InitialRMac:
                     if (!reply.ValidateSecureChannelEstablishment())
                     {
-                        _logger?.LogError($"[{Connection}] Cryptogram not accepted by address {reply.ReplyMessage.Address}");
+                        _logger?.LogError($"[{Connection}] Cryptogram not accepted by address {reply.ReplyMessage.Address}, or its initial R-MAC is not valid");
 
                         // Restart the handshake with a new RND.A rather than resending the same osdp_SCRYPT
                         device.ResetSecureChannelSession();
@@ -992,7 +1001,8 @@ namespace OSDP.Net
             KeyTypeMismatch,
 
             /// <summary>
-            /// The PD reported in osdp_RMAC_I that it didn't accept the server cryptogram.
+            /// The PD reported in osdp_RMAC_I that it didn't accept the server cryptogram, or the initial R-MAC in
+            /// it doesn't match the key the ACU used.
             /// </summary>
             ServerCryptogramRejected
         }

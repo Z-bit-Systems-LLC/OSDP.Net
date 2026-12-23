@@ -103,6 +103,17 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
     public CommandType[] AllowUnsecured { get; set; } = Array.Empty<CommandType>();
 
     /// <summary>
+    /// Gets the key the device has now, which an osdp_KEYSET or pairing on another connection to it can have
+    /// replaced since this connection was opened. When not set, the key only changes on this connection.
+    /// </summary>
+    public Func<byte[]> GetDeviceKey { get; set; }
+
+    /// <summary>
+    /// Gets whether the device requires security now. Pairing on another connection turns that on.
+    /// </summary>
+    public Func<bool> IsSecurityRequired { get; set; }
+
+    /// <summary>
     /// Reads the next command from the ACU, answering OSDP 3 handshake messages, repeated commands and
     /// commands that the PD has to turn down itself on the way.
     /// </summary>
@@ -141,6 +152,9 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
                 await WriteWhenLineIsIdle(lastReply).ConfigureAwait(false);
                 continue;
             }
+
+            // Before parsing, which checks the command against the session that a new key ends
+            UseKeySetOnAnotherConnection();
 
             var command = new IncomingMessage(rawCommand.AsSpan(), this, isDataCorrect);
 
@@ -361,6 +375,22 @@ internal class OSDP3PdMessageSecureChannel : OSDP3PdMessageSecureChannelBase
         return Array.IndexOf(AllowUnsecured, (CommandType)command.Type) >= 0
             ? null
             : new Nak(ErrorCode.CommunicationSecurityNotMet);
+    }
+
+    /// <summary>
+    /// Takes over a key that the device was given on another connection. Whoever is on this connection may only
+    /// have the replaced key, so a session or handshake with it ends.
+    /// </summary>
+    private void UseKeySetOnAnotherConnection()
+    {
+        var deviceKey = GetDeviceKey?.Invoke();
+        if (deviceKey == null || deviceKey.SequenceEqual(_securityKey)) return;
+
+        Logger?.LogInformation("The key was changed on another connection, ending any session with the old one");
+        ResetSecureChannelSession();
+        _expectedServerCryptogram = null;
+        _securityKey = deviceKey;
+        if (IsSecurityRequired?.Invoke() == true) SecurityMode = SecurityMode.FullSecurity;
     }
 
     private void HandleKeySetUpdate(OutgoingReply reply)

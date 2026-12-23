@@ -107,6 +107,7 @@ See [Lost and Damaged Messages](osdp3-overview.md#lost-and-damaged-messages).
 | PD ends the session for a command that is damaged, out of sequence or does not authenticate | D.6 | `DamagedCommand_EndsSession`, `CommandOutOfSequence_EndsSession`, `CommandEncryptedWithAnotherCounterValue_EndsSession` | Pass |
 | Command that stops partway is received again in the same session | 5.8 | `CommandThatStopsPartway_IsReadWhenRepeatedInSameSession` | Pass |
 | Unencrypted messages with a copied tag, and an unencrypted reply to osdp_KEYSET, are not accepted | - | `ForgedAckWithTagOfLastFrame_IsNotTakenForTheReply`, `ForgedCommandWithTagOfLastFrame_EndsSession`, `ForgedPlainTextAckToKeySet_IsNotTakenForTheReply` | Pass |
+| Pairing turns security on for every connection open to the PD | - | `ClearTextCommandOnAnotherConnectionAfterPairing_IsTurnedDown` | Pass |
 
 ### Section 7.1 - Damaged Replies (ACU)
 
@@ -146,7 +147,11 @@ See [Lost and Damaged Messages](osdp3-overview.md#lost-and-damaged-messages).
 | Key update via KEYSET, ACU starts a new session with the new key (OSDP 2 and OSDP 3) | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully` | Pass |
 | Old key rejected after update (OSDP 2 and OSDP 3) | 6.16, D.2.1 | `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |
 | KEYSET key must suit the secure channel version (16-byte type 0x01 for OSDP 2, 32-byte type 0x02 for OSDP 3) | D.2.1 | `KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` | Pass |
-| Install mode → full security | D.1.3 | `SecurityModeTransition_InstallModeToFullSecurity` | Pass |
+| Install mode → full security | D.7 | `SecurityModeTransition_InstallModeToFullSecurity`, `ClearTextCommandsAfterKeySet_AreTurnedDown`, `ClearTextCommandOnAnotherConnectionAfterKeySet_IsTurnedDown` | Pass |
+| Replaced key ends sessions and handshakes on other connections (OSDP 2 and OSDP 3) | D.2.1 | `SessionWithReplacedKeyOnAnotherConnection_Ends`, `HandshakeWithReplacedKeyOnAnotherConnection_CannotBeFinished` | Pass |
+| ACU takes only osdp_CCRYPT for osdp_CHLNG and osdp_RMAC_I for osdp_SCRYPT, apart from osdp_NAK and osdp_BUSY | D.1.3 | `CardReadInReplyToHandshake_IsDropped`, `InitialRMacInReplyToChallenge_DoesNotEstablishSession`, `InitialRMacInReplyToPoll_DoesNotStopPolling` | Pass |
+| ACU checks the initial R-MAC before it takes the session as established (OSDP 2, there is none in OSDP 3) | D.3.2 | `ForgedInitialRMac_DoesNotEstablishSession`, `InitialRMac_IsTheOneInTheSpecificationExample` | Pass |
+| ACU takes no osdp_ACK or report in the clear in reply to KEYSET during a session | D.1.4 | `ClearTextReplyToKeySet_IsNotTaken` | Pass |
 | SC re-establishment | D.1 | `SecureChannel_ReEstablishedAfterDisconnect` | Pass |
 | Repeated handshakes | D.1 | `SecureChannel_MultipleHandshakesSucceed` | Pass |
 | Unsecured when not required | 6.3 | `UnsecuredConnection_WorksWhenSecurityNotRequired` | Pass |

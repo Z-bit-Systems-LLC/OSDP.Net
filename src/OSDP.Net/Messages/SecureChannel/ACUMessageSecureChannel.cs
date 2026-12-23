@@ -41,4 +41,11 @@ public class ACUMessageSecureChannel : MessageSecureChannel
     /// <inheritdoc />
     public override ReadOnlySpan<byte> GenerateMac(ReadOnlySpan<byte> message, bool isIncoming) =>
         isIncoming ? GenerateReplyMac(message) : GenerateCommandMac(message);
+
+    /// <summary>
+    /// Whether an initial R-MAC is the one that answers the server cryptogram of this handshake. Only a PD that
+    /// has the key can calculate it.
+    /// </summary>
+    internal bool IsExpectedInitialRMac(byte[] initialRMac) =>
+        IsInitialized && initialRMac.SequenceEqual(Context.GenerateInitialRMac(ServerCryptogram));
 }

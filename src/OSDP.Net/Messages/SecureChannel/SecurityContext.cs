@@ -243,6 +243,17 @@ public class SecurityContext
         IsInitialized = true;
     }
 
+    /// <summary>
+    /// Calculates the initial R-MAC that the PD answers a server cryptogram with (OSDP v2.2.2 Annex D.3.2).
+    /// </summary>
+    internal byte[] GenerateInitialRMac(byte[] serverCryptogram)
+    {
+        using var crypto = CreateCypher(true, SMac1);
+        var intermediate = GenerateKey(crypto, serverCryptogram);
+        crypto.Key = SMac2;
+        return GenerateKey(crypto, intermediate);
+    }
+
     internal void Establish(byte[] rmac)
     {
         RMac = rmac;
