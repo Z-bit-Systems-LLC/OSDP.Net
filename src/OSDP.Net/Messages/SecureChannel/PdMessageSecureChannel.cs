@@ -82,6 +82,12 @@ namespace OSDP.Net.Messages.SecureChannel
         public CommandType[] AllowUnsecured { get; set; } = [];
 
         /// <summary>
+        /// Gets the key the device has now, which an osdp_KEYSET on another connection to it can have replaced
+        /// since this connection was opened. When not set, the key only changes on this connection.
+        /// </summary>
+        public Func<byte[]> GetDeviceKey { get; set; }
+
+        /// <summary>
         /// Idle line time observed after a command before the reply may drive the channel, derived
         /// from the connection's line rate per OSDP v2.2.2 subclause 5.7.
         /// </summary>
@@ -123,6 +129,9 @@ namespace OSDP.Net.Messages.SecureChannel
                     await WriteWhenLineIsIdle(lastReply).ConfigureAwait(false);
                     continue;
                 }
+
+                // Before parsing, which checks the command against the session that a new key ends
+                UseKeySetOnAnotherConnection();
 
                 var command = new IncomingMessage(rawCommand.AsSpan(), this, isDataCorrect);
 
@@ -417,10 +426,7 @@ namespace OSDP.Net.Messages.SecureChannel
             }
             else
             {
-                var crypto = Context.CreateCypher(true, Context.SMac1);
-                Context.RMac = SecurityContext.GenerateKey(crypto, serverCryptogram);
-                crypto.Key = Context.SMac2;
-                Context.RMac = SecurityContext.GenerateKey(crypto, Context.RMac);
+                Context.RMac = Context.GenerateInitialRMac(serverCryptogram);
 
                 return new InitialRMac(Context.RMac, true);
             }
@@ -449,7 +455,37 @@ namespace OSDP.Net.Messages.SecureChannel
         {
             var keySetPayload = EncryptionKeyConfiguration.ParseData(reply.Command.Payload);
 
-            _securityKey = keySetPayload.KeyData;
+            InstallKey(keySetPayload.KeyData);
+        }
+
+        /// <summary>
+        /// Takes up a key that an osdp_KEYSET on another connection to the device installed. The session on
+        /// this connection, or a handshake partway through, is based on the replaced key, so it ends.
+        /// </summary>
+        private void UseKeySetOnAnotherConnection()
+        {
+            var deviceKey = GetDeviceKey?.Invoke();
+            if (deviceKey == null || (_securityKey != null && deviceKey.SequenceEqual(_securityKey))) return;
+
+            Logger?.LogInformation("The device was given a new key on another connection");
+            ResetSecureChannelSession();
+            _expectedServerCryptogram = null;
+            InstallKey(deviceKey);
+        }
+
+        private void InstallKey(byte[] securityKey)
+        {
+            _securityKey = securityKey;
+
+            // The PD now holds a key of its own, so install mode ends here and not at the next connection
+            // (OSDP v2.2.2 Annex D.7). Left in install mode, this connection would go on accepting any command
+            // in the clear, another osdp_KEYSET included, whenever no session is established, and one
+            // clear-text frame with sequence number 0 drops the session.
+            if (SecurityMode == SecurityMode.InstallMode &&
+                !_securityKey.SequenceEqual(SecurityContext.DefaultKey))
+            {
+                SecurityMode = SecurityMode.FullSecurity;
+            }
         }
     }
 

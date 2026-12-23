@@ -134,7 +134,11 @@ across mandatory commands, error handling, timing, security channel, and optiona
 | Key update via KEYSET, ACU starts a new session with the new key | 6.16, D.2.1 | `KeySet_UpdatesKeyAndReconnectsSuccessfully` | Pass |
 | Old key rejected after update | 6.16, D.2.1 | `KeySet_OldKeyNoLongerWorksAfterUpdate` | Pass |
 | KEYSET key must be a 16-byte key of type 0x01 | D.2.1 | `KeySet_KeyTheDeviceCannotUse_IsTurnedDownByAcu`, `KeySet_KeyThePdCannotUse_IsTurnedDownByPd` | Pass |
-| Install mode → full security | D.1.3 | `SecurityModeTransition_InstallModeToFullSecurity` | Pass |
+| Install mode → full security | D.7 | `SecurityModeTransition_InstallModeToFullSecurity`, `ClearTextCommandsAfterKeySet_AreTurnedDown`, `ClearTextCommandOnAnotherConnectionAfterKeySet_IsTurnedDown` | Pass |
+| Replaced key ends sessions and handshakes on other connections | D.2.1 | `SessionWithReplacedKeyOnAnotherConnection_Ends`, `HandshakeWithReplacedKeyOnAnotherConnection_CannotBeFinished` | Pass |
+| ACU takes only osdp_CCRYPT for osdp_CHLNG and osdp_RMAC_I for osdp_SCRYPT, apart from osdp_NAK and osdp_BUSY | D.1.3 | `CardReadInReplyToHandshake_IsDropped`, `InitialRMacInReplyToChallenge_DoesNotEstablishSession`, `InitialRMacInReplyToPoll_DoesNotStopPolling` | Pass |
+| ACU checks the initial R-MAC before it takes the session as established | D.3.2 | `ForgedInitialRMac_DoesNotEstablishSession`, `InitialRMac_IsTheOneInTheSpecificationExample` | Pass |
+| ACU takes no osdp_ACK or report in the clear in reply to KEYSET during a session | D.1.4 | `ClearTextReplyToKeySet_IsNotTaken` | Pass |
 | SC re-establishment | D.1 | `SecureChannel_ReEstablishedAfterDisconnect` | Pass |
 | Repeated handshakes | D.1 | `SecureChannel_MultipleHandshakesSucceed` | Pass |
 | Unsecured when not required | 6.3 | `UnsecuredConnection_WorksWhenSecurityNotRequired` | Pass |
