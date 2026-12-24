@@ -70,7 +70,7 @@ foreach ($issue in $issues) {
 - **API Usage Guide**: See `/docs/api-usage-guide.md` for examples of ACU and PD usage
 - **Tracing Guide**: See `/docs/tracing-guide.md` for packet capture and debugging
 - **Supported Commands**: See `/docs/supported_commands.md` for OSDP v2.2 implementation status
-- **Line Quality Test Plan**: See `/docs/line-quality-test-plan.md` for the RS-485 line quality test implementation plan
+- **Line Quality Protocol**: See `/docs/line-quality-protocol.md` for how the RS-485 line quality test works, for anyone building a compatible controller or responder
 - **Line Quality CLI**: See `/src/OSDP.Net.LineQuality.Cli/README.md` for the `osdp-linequality` tool
 - **API Reference**: Built by the `docs` CI job (`ci/docs.yml`) on each `v*` tag and published to https://z-bitco.com/osdp-net/api/. `scripts/Test-DocLinks.ps1` checks the links from the Markdown docs into it, and `pwsh -File scripts/Publish-Documentation.ps1` runs it after a local build
 

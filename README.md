@@ -209,6 +209,7 @@ For more information, see the [Terminal.Gui PuTTY discussion](https://github.com
 ## Documentation 
 
 - [API Usage Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/api-usage-guide.md)
+- [Line Quality Test Protocol](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/line-quality-protocol.md)
 - [PowerShell Support](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/powershell.md)
 - [Supported Commands and Replies](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/supported_commands.md)
 - [Tracing Guide](https://github.com/Z-bit-Systems-LLC/OSDP.Net/blob/main/docs/tracing-guide.md)

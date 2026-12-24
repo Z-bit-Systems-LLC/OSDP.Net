@@ -6,7 +6,7 @@ It bounces known bit patterns off a responder at a dedicated test address, at ev
 rate, and reports what came back. Use it to decide whether a cable run will carry OSDP reliably and
 at what speed — before a reader goes on the end of it and starts dropping card reads.
 
-Implements the [OSDP Line Quality Test Procedure v1.1](https://gist.github.com/bytedreamer/94d039c3eb033ec62b4806161f690125).
+Implements the [OSDP Line Quality Test Procedure v1.2](https://gist.github.com/bytedreamer/94d039c3eb033ec62b4806161f690125).
 
 ---
 
@@ -220,6 +220,9 @@ so the frame is exactly 128 bytes, the smallest buffer OSDP guarantees.
 ---
 
 ## Interoperability
+
+To build your own controller or responder that works with this tool, see the
+[Line Quality Test Protocol](../../docs/line-quality-protocol.md).
 
 Test traffic uses address **125 (0x7D)** and vendor code **02-00-0A** (a locally-administered OUI,
 so it can never collide with a registered manufacturer). It is sent in clear text with CRC-16;

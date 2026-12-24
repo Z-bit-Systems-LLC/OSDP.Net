@@ -155,7 +155,7 @@ OSDP-Embedded's OSDP 3 branch was also checked. It takes crypto through ports fo
 - **Public API:** the prototype changes only `internal` and `private` members, so no change is expected. There is no automated check today: the ApiCompat package reference is commented out in `OSDP.Net.csproj` and not run in CI, and `scripts/generate-api-baseline.ps1` fails because it reflects over the `net8.0` assembly without loading `Microsoft.Extensions.Logging.Abstractions`. Fix the script before relying on `api-baseline.txt`.
 - **New dependency:** on `main`, change 6 adds `BouncyCastle.Cryptography` for every consumer, although desktop never calls it. That is moot once OSDP 3 merges, since OSDP 3 already depends on it.
 - **Timing on Windows:** measured, see below. Poll rate and reply latency are unchanged with `Task.Delay`, both on loopback and on RS-485.
-- **Line quality:** the line quality test retunes the baud rate in place and is the most timing-sensitive feature. Run its full test plan (`docs/line-quality-test-plan.md`) against hardware before releasing.
+- **Line quality:** the line quality test retunes the baud rate in place and is the most timing-sensitive feature. Run it at every baud rate against hardware before releasing (see `docs/line-quality-protocol.md`).
 - **Event ordering:** replies must still reach `OnReplyReceived` in the order the buses produced them, which a single consumer loop preserves.
 - **Exceptions in the consumer loop:** the typed and raw reply events are already wrapped in try/catch (`ControlPanel.cs:1580`, `:1593`). The private `ReplyReceived` invoke (`ControlPanel.cs:1484`) and the result-setting path are not, so the per-reply catch in change 1 is still needed.
 - **Inline continuations (unchanged):** the `SendCommand` result source (`ControlPanel.cs:1099`) is created without `RunContinuationsAsynchronously`, so consumer code awaiting a command runs inline on the reply dispatcher. That is true today and the proposal doesn't change it, but a slow consumer delays all reply delivery, in the browser as on desktop.
@@ -217,7 +217,7 @@ No `IdReport` failed in any run.
 
 **From the browser:** the prototype front end in Chrome, using a Web Serial `IOsdpConnection` on COM11, against the same osdp-mcp PD at 115200. It connected in clear text and then with secure channel (default key): the PD reported the secure channel established, and polls, an ID report and a capabilities request (13 ms) were answered over it. The longest gap between browser frames stayed at 17 ms throughout, so the page never froze. That covers the browser AES fallback, the async polling loop and Web Serial together on real hardware.
 
-Not yet tested: the line quality test plan, a custom SCBK and `osdp_KEYSET` on hardware, OSDP-Embedded as the PD, a .NET Framework consumer of the `netstandard2.0` build, and a real reader (rather than a virtual PD) from the browser.
+Not yet tested: the line quality test, a custom SCBK and `osdp_KEYSET` on hardware, OSDP-Embedded as the PD, a .NET Framework consumer of the `netstandard2.0` build, and a real reader (rather than a virtual PD) from the browser.
 
 ## Evaluating BouncyCastle
 
@@ -253,7 +253,7 @@ The suggested bar for going ahead with BouncyCastle is met:
 
 1. **Reproduce:** done. See [Why it fails today](#why-it-fails-today).
 2. **Fix:** changes 1-6 are on `feature/browser-wasm`, with change 6 as the `BouncyCastleAes` subclass. Still to do: the OSDP 3 AES-GCM fix.
-3. **Regression:** the test suite (native and BouncyCastle forced), the desktop loopback comparison, and secure channel on RS-485 at 9600 and 115200 baud are done. Still to do: the line quality test plan, and a run with OSDP-Embedded as the PD.
+3. **Regression:** the test suite (native and BouncyCastle forced), the desktop loopback comparison, and secure channel on RS-485 at 9600 and 115200 baud are done. Still to do: the line quality test at every baud rate, and a run with OSDP-Embedded as the PD.
 4. **WASM:** plain-text and OSDP 2 ID report and device capabilities pass. OSDP 3 needs the AES-GCM fix and a run on the OSDP 3 branch.
 5. **Hardware in the browser:** connect, ID request, capabilities and OSDP 2 secure channel pass in Chrome with a prototype Web Serial `IOsdpConnection` against a virtual PD over RS-485 (see [RS-485 hardware](#rs-485-hardware)). Still to do: OSDP Bench builds its own Web Serial connection and tests against a real reader in Chrome and Edge.
 

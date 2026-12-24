@@ -7,7 +7,7 @@
         <AssemblyName>osdp-linequality</AssemblyName>
         <RootNamespace>OSDP.Net.LineQuality.Cli</RootNamespace>
 
-        <!-- Packaging as a .NET global tool is milestone M7 of docs/line-quality-test-plan.md.
+        <!-- Not packaged as a .NET global tool yet.
              Left off for now so the existing release pipeline keeps publishing only the library. -->
         <IsPackable>false</IsPackable>
     </PropertyGroup>
