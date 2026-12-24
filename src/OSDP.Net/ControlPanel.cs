@@ -94,7 +94,10 @@ namespace OSDP.Net
         /// Start polling on the defined connection.
         /// </summary>
         /// <param name="connection">This represents the type of connection used for communicating to PDs.</param>
-        /// <param name="pollInterval">The interval at which the devices will be polled, zero indicates no polling</param>
+        /// <param name="pollInterval">
+        /// The interval at which the devices will be polled, zero indicates no polling. Secure channel needs polling, so
+        /// it is not used with an interval of zero.
+        /// </param>
         /// <param name="isTracing">Write packet data to the {Bus ID}.osdpcap file</param>
         /// <returns>An identifier that represents the connection</returns>
         public Guid StartConnection(IOsdpConnection connection, TimeSpan pollInterval, bool isTracing) =>
@@ -104,7 +107,10 @@ namespace OSDP.Net
         /// Start polling on the defined connection.
         /// </summary>
         /// <param name="connection">This represents the type of connection used for communicating to PDs.</param>
-        /// <param name="pollInterval">The interval at which the devices will be polled, zero indicates no polling</param>
+        /// <param name="pollInterval">
+        /// The interval at which the devices will be polled, zero indicates no polling. Secure channel needs polling, so
+        /// it is not used with an interval of zero.
+        /// </param>
         /// <returns>An identifier that represents the connection</returns>
         public Guid StartConnection(IOsdpConnection connection, TimeSpan pollInterval) =>
             StartConnection(connection, pollInterval, _ => { });
@@ -116,7 +122,10 @@ namespace OSDP.Net
         /// This represents the type of connection used for communicating to PDs.
         /// The connection instance may only be started once, otherwise an InvalidOperationException is thrown.
         /// </param>
-        /// <param name="pollInterval">The interval at which the devices will be polled, zero indicates no polling</param>
+        /// <param name="pollInterval">
+        /// The interval at which the devices will be polled, zero indicates no polling. Secure channel needs polling, so
+        /// it is not used with an interval of zero.
+        /// </param>
         /// <param name="tracer">Delegate that will receive detailed trace information</param>
         /// <returns>An identifier that represents the connection</returns>
         /// <exception cref="InvalidOperationException">If the connection is already started.</exception>
@@ -684,6 +693,9 @@ namespace OSDP.Net
         /// An acknowledgement sent in the clear during a session is not accepted, since anyone on the line can send
         /// one, so this times out. If the PD itself sent it, the PD has the new key and the device has to be added
         /// again with that key.
+        /// PDs differ when the new key is the default key (SCBK-D). Some go back to install mode and connect with it.
+        /// Others store it as an ordinary key and refuse the default key from then on, so the control panel cannot
+        /// connect until the PD is reset.
         /// </remarks>
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>
@@ -1239,7 +1251,10 @@ namespace OSDP.Net
         /// <param name="connectionId">Identify the connection for communicating to the device.</param>
         /// <param name="address">Address assigned to the device.</param>
         /// <param name="useCrc">Use CRC for error checking.</param>
-        /// <param name="useSecureChannel">Require the device to communicate with a secure channel.</param>
+        /// <param name="useSecureChannel">
+        /// Require the device to communicate with a secure channel. This needs polling: on a connection started with a
+        /// poll interval of zero, commands are sent in the clear.
+        /// </param>
         /// <param name="secureChannelKey">Set the secure channel key, default installation key is used if not specified.</param>
         public void AddDevice(Guid connectionId, byte address, bool useCrc, bool useSecureChannel, byte[] secureChannelKey = null)
         {
