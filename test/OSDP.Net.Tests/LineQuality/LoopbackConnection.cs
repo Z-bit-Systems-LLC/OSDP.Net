@@ -63,6 +63,12 @@ namespace OSDP.Net.Tests.LineQuality
         public Func<byte[], byte[]> WriteFilter { get; set; }
 
         /// <summary>
+        /// Gets or sets whether this end also receives what it writes, as an RS-485 transceiver does
+        /// when its receiver stays on while it sends.
+        /// </summary>
+        public bool LocalEcho { get; set; }
+
+        /// <summary>
         /// Gets or sets how a read timeout is reported, so tests can cover both conventions.
         /// </summary>
         /// <remarks>
@@ -127,13 +133,23 @@ namespace OSDP.Net.Tests.LineQuality
                 if (data == null) return Task.CompletedTask;
             }
 
-            foreach (byte value in data)
+            if (LocalEcho)
             {
-                _outbound.Enqueue(value);
-                _outboundSignal.Release();
+                Deliver(data, _inbound, _inboundSignal);
             }
 
+            Deliver(data, _outbound, _outboundSignal);
+
             return Task.CompletedTask;
+        }
+
+        private static void Deliver(byte[] data, ConcurrentQueue<byte> queue, SemaphoreSlim signal)
+        {
+            foreach (byte value in data)
+            {
+                queue.Enqueue(value);
+                signal.Release();
+            }
         }
 
         public override async Task<int> ReadAsync(byte[] buffer, CancellationToken token)

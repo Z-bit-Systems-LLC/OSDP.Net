@@ -126,6 +126,30 @@ namespace OSDP.Net.Tests.LineQuality
         }
 
         [Test]
+        public async Task CommandThatStopsPartway_IsCountedAsOneTimeout()
+        {
+            // The responder used to take the next command for the rest of the partial one, so the
+            // report showed two lost packets where the line had damaged one.
+            int seen = 0;
+            var (report, _) = await RunScreening(responderFilter: null,
+                controllerFilter: frame =>
+                {
+                    // The first three frames are the handshake, which is not measured.
+                    seen++;
+                    return seen == 10 ? frame.Take(frame.Length / 2).ToArray() : frame;
+                },
+                responseTimeout: TimeSpan.FromSeconds(1));
+
+            var result = report.BaudRates.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Timeouts, Is.EqualTo(1));
+                Assert.That(result.Failures, Is.EqualTo(1));
+                Assert.That(result.PacketsReceived, Is.EqualTo(result.PacketsSent - 1));
+            });
+        }
+
+        [Test]
         public async Task NoResponder_ReportsAClearFailureRatherThanAnEmptyReport()
         {
             var (controller, _) = LoopbackConnection.CreatePair(9600);
@@ -251,9 +275,14 @@ namespace OSDP.Net.Tests.LineQuality
 
         private static async Task<(LineQualityReport Report,
                 (LoopbackConnection Controller, LoopbackConnection Responder) Connections)>
-            RunScreening(Func<byte[], byte[]> responderFilter)
+            RunScreening(Func<byte[], byte[]> responderFilter,
+                Func<byte[], byte[]> controllerFilter = null, TimeSpan? responseTimeout = null)
         {
             var pair = LoopbackConnection.CreatePair(9600);
+            pair.Controller.WriteFilter = controllerFilter;
+
+            // How long an ACU waits for a reply, which must not affect the responder.
+            pair.Responder.ReplyTimeout = TimeSpan.FromSeconds(10);
 
             var responder = new LineQualityResponder(pair.Responder)
             {
@@ -273,7 +302,7 @@ namespace OSDP.Net.Tests.LineQuality
                 Profile = TestProfile.Screening,
                 BaudRates = new[] { TestBaudRate },
                 BaudRateSettleDelay = TimeSpan.Zero,
-                ResponseTimeout = TimeSpan.FromMilliseconds(50),
+                ResponseTimeout = responseTimeout ?? TimeSpan.FromMilliseconds(50),
                 ReturnToBaselineWhenDone = false
             };
 

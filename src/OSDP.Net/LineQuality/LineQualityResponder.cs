@@ -8,6 +8,7 @@ using OSDP.Net.Connections;
 using OSDP.Net.Messages;
 using OSDP.Net.Model;
 using OSDP.Net.Model.ReplyData;
+using OSDP.Net.Utilities;
 
 namespace OSDP.Net.LineQuality
 {
@@ -151,6 +152,11 @@ namespace OSDP.Net.LineQuality
         /// Reads the next well-formed command addressed to this responder, or null when the read
         /// timed out or the frame was not usable.
         /// </summary>
+        /// <remarks>
+        /// A command that stops partway is dropped after <see cref="LineTiming.InterCharacterTimeout"/>.
+        /// That is shorter than the time the controller waits for a reply, so the next command is not
+        /// taken for the rest of the partial one, which would count one damaged command as two.
+        /// </remarks>
         private async Task<IncomingMessage> ReadCommand(CancellationToken token)
         {
             var buffer = new Collection<byte>();
@@ -160,14 +166,19 @@ namespace OSDP.Net.LineQuality
                 return null;
             }
 
-            if (!await Bus.WaitForMessageLength(_connection, buffer, token).ConfigureAwait(false))
+            if (!await Bus.WaitForMessageLength(_connection, buffer, token,
+                    LineTiming.InterCharacterTimeout).ConfigureAwait(false))
             {
+                _logger?.LogDebug("Discarded a frame that stopped after {Count} bytes", buffer.Count);
                 return null;
             }
 
-            if (!await Bus.WaitForRestOfMessage(_connection, buffer, Bus.ExtractMessageLength(buffer), token)
-                    .ConfigureAwait(false))
+            ushort length = Bus.ExtractMessageLength(buffer);
+            if (!await Bus.WaitForRestOfMessage(_connection, buffer, length, token,
+                    LineTiming.InterCharacterTimeout).ConfigureAwait(false))
             {
+                _logger?.LogDebug("Discarded a frame that stopped after {Count} of {Length} bytes",
+                    buffer.Count, length);
                 return null;
             }
 
@@ -190,7 +201,9 @@ namespace OSDP.Net.LineQuality
                 return null;
             }
 
-            return command.Address == _address ? command : null;
+            // A reply carries the same address as the command, with the reply flag set. A transceiver that
+            // echoes what it sends returns this responder's own replies, and answering those never ends.
+            return command.MessageType == MessageType.Command && command.Address == _address ? command : null;
         }
 
         /// <summary>
