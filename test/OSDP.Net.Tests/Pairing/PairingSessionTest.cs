@@ -169,6 +169,55 @@ public class PairingSessionTest
     }
 
     [Test]
+    public void PdWithUnverifiedACU_PairsWithAcuFromUnknownCa()
+    {
+        var harness = CreateHarness(acuIssuer: CertificateAuthority.Create("UNKNOWN-CA"),
+            acuAnchor: PairingTrustAnchor.ForUnverifiedACU(), configurePd: DenyRePairing);
+
+        var message2 = harness.Pd.ProcessMessage1(harness.Acu.CreateMessage1());
+        var outcome = harness.Pd.ProcessMessage3(harness.Acu.ProcessMessage2(message2));
+        var pairingResult = harness.Acu.ProcessResult(harness.Pd.BuildResult(PairingStatus.Success));
+
+        Assert.That(pairingResult.Scbk, Is.EqualTo(outcome.Scbk));
+    }
+
+    [Test]
+    public void PdWithUnverifiedACU_StillRequiresProofOfPossession()
+    {
+        var harness = CreateHarness(acuAnchor: PairingTrustAnchor.ForUnverifiedACU(), configurePd: DenyRePairing);
+
+        var message2 = harness.Pd.ProcessMessage1(harness.Acu.CreateMessage1());
+        var message3 = harness.Acu.ProcessMessage2(message2);
+        message3[100] ^= 0xFF; // Inside the ACU signature
+
+        Assert.That(harness.Pd.ProcessMessage3(message3).Success, Is.False);
+    }
+
+    [TestCase(RePairingPolicy.Allow, true)]
+    [TestCase(RePairingPolicy.Deny, false)]
+    public void PdWithUnverifiedACU_RefusesToPair_WhenRePairingIsNotBlocked(RePairingPolicy policy,
+        bool hasProvisionedCallback)
+    {
+        var harness = CreateHarness(acuAnchor: PairingTrustAnchor.ForUnverifiedACU(), configurePd: config =>
+        {
+            config.RePairingPolicy = policy;
+            config.ScbkIsProvisioned = hasProvisionedCallback ? () => false : null;
+        });
+
+        var ex = Assert.Throws<PairingException>(() => harness.Pd.ProcessMessage1(harness.Acu.CreateMessage1()));
+        Assert.That(ex!.InnerException, Is.TypeOf<InvalidOperationException>());
+    }
+
+    [Test]
+    public void AcuWithUnverifiedACUAnchor_Throws()
+    {
+        var configuration = new PairingConfiguration(PairingCredentials.GenerateSelfSigned(AcuIdentity),
+            PairingTrustAnchor.ForUnverifiedACU());
+
+        Assert.Throws<ArgumentException>(() => _ = new AcuPairingSession(configuration));
+    }
+
+    [Test]
     public void PdRejects_WhenMessage1UsesUnsupportedProtocolVersion()
     {
         var harness = CreateHarness();
@@ -189,6 +238,12 @@ public class PairingSessionTest
         var harness = CreateHarness();
         var ex = Assert.Throws<PairingException>(() => harness.Acu.ProcessResult(new byte[] { 0x04, 0x82, 0x00, 0x40 }));
         Assert.That(ex!.Status, Is.EqualTo(PairingStatus.ProtocolError));
+    }
+
+    private static void DenyRePairing(PairingConfiguration configuration)
+    {
+        configuration.RePairingPolicy = RePairingPolicy.Deny;
+        configuration.ScbkIsProvisioned = () => false;
     }
 
     private static byte[] Seed(byte fill)

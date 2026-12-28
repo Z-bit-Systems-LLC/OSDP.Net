@@ -4,6 +4,10 @@ namespace OSDP.Net.Pairing;
 /// The successful outcome of a pairing exchange: the derived secure channel base key and the
 /// authenticated peer identity.
 /// </summary>
+/// <remarks>
+/// On a PD that uses <see cref="PairingTrustAnchor.ForUnverifiedACU"/>, the ACU has only proved that it
+/// holds the private key of its certificate. The identity in the certificate is the ACU's own claim.
+/// </remarks>
 public sealed class PairingResult
 {
     internal PairingResult(byte[] scbk, PairingCertificate peerCertificate)

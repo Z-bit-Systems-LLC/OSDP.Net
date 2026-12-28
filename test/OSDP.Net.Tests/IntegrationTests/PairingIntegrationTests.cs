@@ -247,6 +247,65 @@ public class PairingIntegrationTests
     }
 
     [Test]
+    public async Task Pairing_WithUnverifiedACU_PairsOnceThenRefusesAnyACU()
+    {
+        // The PD has no CA certificate for the ACU, so the first ACU pairs and the stored key blocks the rest.
+        var readerCa = CertificateAuthority.Create("READER-CA");
+        byte[] pdScbk = null;
+        var pdConfig = new PairingConfiguration(PairingCredentials.Generate(PdIdentity, readerCa),
+            PairingTrustAnchor.ForUnverifiedACU())
+        {
+            RePairingPolicy = RePairingPolicy.Deny,
+            ScbkIsProvisioned = () => pdScbk != null,
+            OnScbkEstablished = (result, _) =>
+            {
+                pdScbk = result.Scbk;
+                return Task.FromResult(true);
+            }
+        };
+
+        await using var harness = await Harness.StartCleartextPairingDevice(_loggerFactory, pdConfig);
+
+        var first = await harness.Panel.PairDevice(harness.ConnectionId, harness.Address, BuildSelfSignedAcuConfig(),
+            timeout: TimeSpan.FromSeconds(20));
+        Assert.That(first.Scbk, Is.EqualTo(pdScbk));
+
+        // ReSharper disable AccessToDisposedClosure -- Assert.ThrowsAsync awaits the delegate before disposal
+        var ex = await Assert.ThrowsAsync<PairingException>(async () => await harness.Panel.PairDevice(
+            harness.ConnectionId, harness.Address, BuildSelfSignedAcuConfig(), timeout: TimeSpan.FromSeconds(20)));
+        // ReSharper restore AccessToDisposedClosure
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Status, Is.EqualTo(PairingStatus.PolicyRejected));
+            Assert.That(pdScbk, Is.EqualTo(first.Scbk), "The stored key must not change");
+        });
+        return;
+
+        PairingConfiguration BuildSelfSignedAcuConfig() =>
+            new(PairingCredentials.GenerateSelfSigned(AcuIdentity), PairingTrustAnchor.FromCa(readerCa));
+    }
+
+    [Test]
+    public async Task StartListening_WithUnverifiedACUAndRePairingAllowed_Throws()
+    {
+        var config = new DeviceConfiguration(new ClientIdentification([0x01, 0x02, 0x03], 12345))
+        {
+            Pairing = new PairingConfiguration(PairingCredentials.GenerateSelfSigned(PdIdentity),
+                PairingTrustAnchor.ForUnverifiedACU())
+        };
+        using var device = new TestDevice(config, _loggerFactory);
+        var (acuConnection, deviceConnection) = LoopbackOsdpConnection.CreatePair();
+        using var listener = new SingleConnectionListener(deviceConnection);
+
+        // ReSharper disable AccessToDisposedClosure -- Assert.ThrowsAsync awaits the delegate before disposal
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await device.StartListening(listener));
+        // ReSharper restore AccessToDisposedClosure
+        Assert.That(listener.IsRunning, Is.False);
+        acuConnection.Dispose();
+        deviceConnection.Dispose();
+    }
+
+    [Test]
     public async Task SymmetricOnlyOSDP3_WithPreSharedKey_StillEstablishes()
     {
         // Regression: pure AES-256 pre-shared-key OSDP 3 works unchanged.

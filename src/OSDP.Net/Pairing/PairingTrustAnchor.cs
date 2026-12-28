@@ -6,8 +6,9 @@ using System.Text;
 namespace OSDP.Net.Pairing;
 
 /// <summary>
-/// Describes which peer certificates a side is willing to accept during pairing, either by
-/// trusting a certificate authority or by pinning a set of certificate thumbprints.
+/// Describes which peer certificates a side is willing to accept during pairing: those issued by a
+/// trusted certificate authority, those with a pinned thumbprint, or, on a PD that has no way to
+/// check the ACU, any certificate.
 /// </summary>
 public sealed class PairingTrustAnchor
 {
@@ -27,6 +28,12 @@ public sealed class PairingTrustAnchor
 
     /// <summary>Gets a value indicating whether this anchor validates against a CA.</summary>
     public bool IsCaAnchor => _caPublicKey != null;
+
+    /// <summary>
+    /// Gets a value indicating whether this anchor accepts any ACU without checking who issued its
+    /// certificate. See <see cref="ForUnverifiedACU"/>.
+    /// </summary>
+    public bool AcceptsUnverifiedACU => _caPublicKey == null && _pinnedThumbprints == null;
 
     /// <summary>Creates a trust anchor that accepts any certificate issued by the given CA.</summary>
     /// <param name="certificateAuthority">The trusted certificate authority.</param>
@@ -106,10 +113,24 @@ public sealed class PairingTrustAnchor
     }
 
     /// <summary>
+    /// Creates a trust anchor for a PD that has no CA certificate or thumbprint to check the ACU
+    /// against. It accepts any ACU certificate, so the PD does not authenticate the ACU.
+    /// </summary>
+    /// <remarks>
+    /// The ACU still has to prove that it holds the private key of the certificate it sends, but the
+    /// identity in that certificate is only a claim. Because any ACU can pair, the PD must refuse to
+    /// pair once it holds a key: <see cref="PairingConfiguration.RePairingPolicy"/> must be
+    /// <see cref="RePairingPolicy.Deny"/> and <see cref="PairingConfiguration.ScbkIsProvisioned"/>
+    /// must be set, or the device does not start. An ACU cannot use this trust anchor.
+    /// </remarks>
+    public static PairingTrustAnchor ForUnverifiedACU() => new(null, null, null, null);
+
+    /// <summary>
     /// Validates a peer certificate against this trust anchor. For a CA anchor the certificate
     /// signature must verify under the CA public key; for a pinned anchor the certificate must be
-    /// self-consistent and its thumbprint must be pinned. When <paramref name="now"/> is supplied,
-    /// the certificate validity window is also enforced.
+    /// self-consistent and its thumbprint must be pinned; an anchor for an unverified ACU accepts any
+    /// certificate. When <paramref name="now"/> is supplied, the certificate validity window is also
+    /// enforced.
     /// </summary>
     /// <param name="certificate">The peer certificate to validate.</param>
     /// <param name="now">Optional reference time for validity-window enforcement.</param>
@@ -129,6 +150,11 @@ public sealed class PairingTrustAnchor
         if (IsCaAnchor)
         {
             return IsIssuedByCa(certificate) && certificate.VerifySignature(_caPublicKey);
+        }
+
+        if (AcceptsUnverifiedACU)
+        {
+            return true;
         }
 
         return certificate.VerifySelfSignature() && _pinnedThumbprints.Contains(ToHex(certificate.Thumbprint));

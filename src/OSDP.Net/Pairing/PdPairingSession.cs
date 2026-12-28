@@ -59,6 +59,9 @@ internal sealed class PdPairingSession
 
         try
         {
+            // Also checked when the device starts, but the configuration can change after that.
+            _configuration.ThrowIfUnsafeForPd();
+
             if (_configuration.RePairingPolicy == RePairingPolicy.Deny &&
                 _configuration.ScbkIsProvisioned != null && _configuration.ScbkIsProvisioned())
             {

@@ -93,9 +93,15 @@ public class Device : IDisposable
     /// Starts listening for commands from the ACU through the specified connection listener.
     /// </summary>
     /// <param name="connectionListener">The connection listener used to accept incoming connections from ACUs.</param>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when pairing accepts an unverified ACU but does not block re-pairing.
+    /// </exception>
     public async Task StartListening(IOsdpConnectionListener connectionListener)
     {
-        _connectionListener = connectionListener ?? throw new ArgumentNullException(nameof(connectionListener));
+        if (connectionListener == null) throw new ArgumentNullException(nameof(connectionListener));
+        _deviceConfiguration.Pairing?.ThrowIfUnsafeForPd();
+
+        _connectionListener = connectionListener;
         _cancellationTokenSource = new CancellationTokenSource();
         await _connectionListener.Start(ClientListenLoop);
     }

@@ -13,7 +13,12 @@ EDHOC-style, post-quantum key agreement that establishes the 32-byte OSDP 3 Secu
 1. [Introduction](#1-introduction)
 2. [Relationship to OSDP 3](#2-relationship-to-osdp-3)
 3. [Cryptographic Primitives](#3-cryptographic-primitives)
-4. [X.509 Certificate Profile](#4-x509-certificate-profile)
+4. [X.509 Certificates](#4-x509-certificates)
+   - [4.1 Certificate Format](#41-certificate-format)
+   - [4.2 Issuing Certificates from a Trusted CA](#42-issuing-certificates-from-a-trusted-ca)
+   - [4.3 Certificate Validation During Pairing](#43-certificate-validation-during-pairing)
+   - [4.4 Development Certificates](#44-development-certificates)
+   - [4.5 Production Certificates](#45-production-certificates)
 5. [Handshake Protocol](#5-handshake-protocol)
 6. [Transcript and Key Schedule](#6-transcript-and-key-schedule)
 7. [Transport and Framing](#7-transport-and-framing)
@@ -29,16 +34,20 @@ EDHOC-style, post-quantum key agreement that establishes the 32-byte OSDP 3 Secu
 
 Symmetric OSDP 3 (see [osdp3-overview.md](osdp3-overview.md)) proves that both the ACU and PD hold the
 same secret (the SCBK) but provides no cryptographic device identity: a reader can be swapped for
-another without detection, and the PD cannot verify it is talking to an acceptable ACU. Asymmetric
-pairing addresses this by giving each device a certified key pair and running a mutually
-authenticated key exchange whose only output is the SCBK. After pairing, the standard symmetric OSDP 3
-handshake runs unchanged with the derived key.
+another without detection. Asymmetric pairing gives each device a certified key pair and runs a key
+exchange, authenticated by those certificates, whose only output is the SCBK. After pairing, the
+standard symmetric OSDP 3 handshake runs unchanged with the derived key.
+
+The ACU can confirm it paired with a genuine reader. The PD can confirm which ACU it paired with only
+if it holds a CA certificate for that ACU, which a production PD normally does not
+(see [Section 4.5](#45-production-certificates)).
 
 Design goals:
 
 - **Cryptographic device identity** via per-device certificates (802.1AR IDevID subject).
-- **Mutual authentication**: each side verifies the other's certificate and a signature over the
-  session transcript.
+- **Certificate authentication**: the ACU verifies the PD's certificate, the PD verifies the ACU's when
+  it has a trust anchor for it, and each side verifies the other's signature over the session
+  transcript.
 - **Post-quantum from day one**: ML-KEM-768 (FIPS 203) for key agreement, ML-DSA-44 (FIPS 204) for
   signatures. No classical primitives.
 - **No Installation Mode**: the SCBK is established out-of-band; there is no SCBK-D for OSDP 3.
@@ -98,7 +107,14 @@ All primitives are provided by BouncyCastle on every target framework for a sing
 code path. ML-DSA signing is deterministic so demonstration certificates and test vectors are
 reproducible.
 
-## 4. X.509 Certificate Profile
+## 4. X.509 Certificates
+
+Each device proves who it is with a certificate: a statement, signed by a certificate authority (CA),
+that a public key belongs to a named device. Certificates are used only during pairing. Once the SCBK
+is derived they play no further part, so a certificate that expires later does not end an existing
+pairing.
+
+### 4.1 Certificate Format
 
 Devices present a standard X.509 v3 certificate (RFC 5280) in DER, with an ML-DSA-44 key and
 signature encoded as RFC 9881 specifies:
@@ -130,16 +146,236 @@ Certificate
   PrintableString on receipt. A blank field is left out, and at least one must be present.
 - **Thumbprint** = SHA-256 of the full DER encoding, which is the standard certificate fingerprint
   (`openssl x509 -fingerprint -sha256`). Used for pinning and by-reference presentation.
-- **CA trust**: the peer certificate must name the CA certificate's subject as its issuer, match its
-  subject key identifier when both certificates carry one, and be signed by its key. Only the device
-  certificate is sent, so it must be issued directly by the trusted CA; intermediate CAs are not
-  supported.
-- **Self-signed** certificates have identical issuer and subject names and are signed by the subject
-  key; a peer trusts them by pinning their thumbprint.
-- **Demonstration CA**: `CertificateAuthority.Demo()` is derived from the fixed 32-byte seed
-  `40 41 … 5F` (identical to the well-known OSDP 3 demo key which is never use in production). It lets a demo
-  ACU and PD trust each other with no configuration. Its CA certificate is also fixed (serial 1,
-  valid from 2020-01-01 to 9999-12-31).
+- **No role**: nothing in the certificate says whether the device is an ACU or a PD.
+
+### 4.2 Issuing Certificates from a Trusted CA
+
+The certificate that matters most is the reader's. Its manufacturer issues it at the factory, and the
+ACU validates it during pairing:
+
+```
+1. CA    the reader manufacturer creates a CA key pair and a self-signed CA certificate, once.
+2. PD    gets its own ML-DSA-44 key pair.
+3. CA    receives the PD's public key and identity, confirms they belong to a genuine reader, and
+         signs a device certificate with the CA private key.
+4. PD    stores its certificate and private key.
+5. ACU   is given the manufacturer's CA certificate, which it uses to validate that maker's readers.
+```
+
+After provisioning, each side holds the following. The CA private key is never on either one.
+
+| | ACU | PD |
+|---|---|---|
+| Own certificate | Self-signed, or issued by any CA | Issued by the reader manufacturer's CA |
+| Own private key | ACU key | PD key |
+| Trust anchor for the peer | The reader manufacturer's CA certificate | None. A PD is built before anyone knows which ACU it will connect to, so it has no CA certificate to check the ACU against |
+
+The ACU still needs a certificate, because message 1 carries one, but the PD cannot confirm who issued
+it. [Section 4.5](#45-production-certificates) covers what that means. Only the device certificate is
+sent during pairing, so it must be issued directly by the trusted CA. Intermediate CAs are not
+supported.
+
+**With standard PKI tooling.** Any CA that supports ML-DSA-44 can issue certificates. With OpenSSL 3.5
+or later, the reader manufacturer runs:
+
+```bash
+# Once: create the CA (prompts for a passphrase to protect the CA key)
+openssl req -x509 -newkey ML-DSA-44 -keyout pd-ca.key -out pd-ca.pem -days 7300 \
+  -subj "/CN=Example Reader CA" \
+  -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign"
+
+# Once: the extensions for device certificates
+printf 'keyUsage=critical,digitalSignature\nauthorityKeyIdentifier=keyid\n' > device.ext
+
+# Per reader, on the reader or its provisioning station: create the key and a signing request
+openssl genpkey -algorithm ML-DSA-44 -provparam ml-dsa.output_formats=bare-priv -out pd.key
+openssl req -new -key pd.key -out pd.csr -subj "/O=ACME Access/CN=AR-200/serialNumber=PD-0001"
+
+# Per reader, on the CA: issue the certificate as DER
+openssl x509 -req -in pd.csr -CA pd-ca.pem -CAkey pd-ca.key -days 3650 \
+  -extfile device.ext -outform DER -out pd.cer
+```
+
+The ACU can use a self-signed certificate:
+
+```bash
+openssl genpkey -algorithm ML-DSA-44 -provparam ml-dsa.output_formats=bare-priv -out acu.key
+openssl req -x509 -key acu.key -outform DER -out acu.cer -days 3650 \
+  -subj "/O=ACME Controllers/CN=ACU-9/serialNumber=ACU-0001" \
+  -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature"
+```
+
+The `bare-priv` option matters: the BouncyCastle version OSDP.Net uses cannot read OpenSSL's default
+ML-DSA private key format.
+
+**With OSDP.Net.** `CertificateAuthority` issues the same certificates:
+
+- `CertificateAuthority.FromSeed(seed, name)` rebuilds the same CA each time, so store the 32-byte seed
+  as the CA's secret. `CertificateAuthority.Create(name)` uses a random key that cannot be exported,
+  so that CA cannot issue again once the object is gone.
+- `IssueCertificate(identity, devicePublicKey, notBefore, notAfter)` signs a certificate for a key made
+  elsewhere. Without dates, the certificate is valid for 10 years from now.
+- `PairingCredentials.Generate(identity, ca)` creates the device key and its certificate in one step.
+  It needs the CA private key in the same process, so use it for development or on a provisioning
+  station, not on a deployed device.
+- `PairingCredentials.FromExisting(certificate, privateKey)` loads provisioned credentials. It does not
+  check that the key matches the certificate; a mismatch shows up as a failed signature during pairing.
+
+### 4.3 Certificate Validation During Pairing
+
+OSDP.Net runs the same checks on both sides, in this order. Any failure ends the pairing before a key
+is stored. The trust anchor check on the PD needs a CA certificate or thumbprint for the ACU, which a
+production PD normally does not have. Such a PD uses `PairingTrustAnchor.ForUnverifiedACU()`, which
+skips check 3 and keeps the rest. [Section 4.5](#45-production-certificates) covers that case.
+
+| # | Check | Passes when | PD checks the ACU | ACU checks the PD |
+|---|---|---|---|---|
+| 1 | Format | The certificate parses under the [Section 4.1](#41-certificate-format) rules | Message 1 | Message 2 |
+| 2 | Validity period | The current time is between `notBefore` and `notAfter`. **Off by default**; enable with `EnforceValidityPeriod` | Message 1 | Message 2 |
+| 3 | Trust anchor | The certificate was issued by the trusted CA, or its thumbprint is pinned | Message 1 | Message 2 |
+| 4 | Approval | The optional `ApprovePeer` callback returns `true` | Message 1 | Message 2 |
+| 5 | Proof of possession | The transcript signature verifies with the certificate's public key | Message 3 (`sig_A`) | Message 2 (`sig_P`) |
+| 6 | Key confirmation | The MAC proves the peer derived the same shared secret | Message 3 (`mac_A`) | Message 2 (`mac_P`) |
+
+- **Trust anchor, CA**: the certificate must name the CA certificate's subject as its issuer, match its
+  subject key identifier when both certificates carry one, and be signed by the CA's key. The issuer
+  name alone proves nothing: a certificate from another CA with the same name fails.
+- **Trust anchor, pinned**: a self-signed certificate has identical issuer and subject names and is
+  signed by its own key. It is accepted only if its signature verifies and its thumbprint is on the
+  configured list.
+- **Proof of possession** is what makes a certificate usable only by its owner. Certificates are sent
+  in the clear, so anyone on the line can copy one, but not sign with its private key.
+- `ApprovePeer` runs before proof of possession, so use it to accept or refuse a certificate, not to
+  record who paired. `OnScbkEstablished` on the PD and the `PairDevice` result on the ACU carry the
+  authenticated identity.
+- **By-reference certificates**: OSDP.Net always sends its full certificate. If a peer sends a
+  thumbprint instead, `ResolvePeerCertificate` looks up the certificate, which then goes through the
+  same checks.
+
+**Not checked:** expiry unless enabled, revocation, whether the peer is an ACU or a PD, and the CA
+certificate's own signature and validity period (it is trusted because it was configured).
+
+### 4.4 Development Certificates
+
+`CertificateAuthority.Demo()` lets a demo ACU and PD trust each other with no setup. ACUConsole and
+PDConsole both use it. The CA is derived from the fixed 32-byte seed `40 41 … 5F` (identical to the
+well-known OSDP 3 demo key), and its certificate is also fixed: `CN=OSDP-DEMO-CA`, serial 1, valid from
+2020-01-01 to 9999-12-31.
+
+**How it is issued:** each side holds the demo CA's private key and issues its own certificate when it
+starts, using `PairingCredentials.Generate`. The ACUConsole device key comes from a fixed seed. The
+PDConsole key is random unless a device seed is configured.
+
+**How it is validated:** by the same checks as any other certificate, with the demo CA as the trust
+anchor. The CA signature, proof of possession and key confirmation are all verified. The consoles
+leave the validity period check off and set no `ApprovePeer` callback.
+
+**What passing means:** only that the exchange works. The demo seed is published here and in the source
+code, so anyone can issue a certificate with any identity that a demo-trusting device accepts. It does
+not authenticate the peer.
+
+> **Never ship a device that trusts the demo CA**, not even alongside a production certificate of its
+> own. What a device accepts depends on its trust anchor, not on the certificate it presents. The demo
+> CA certificate's fingerprint is in [Section 9.1](#91-demonstration-ca), so a release check can look
+> for it.
+
+### 4.5 Production Certificates
+
+In production the two directions are not equal. The ACU can be given the reader manufacturer's CA
+certificate, so it can authenticate the PD. The PD cannot be loaded with a CA certificate for the ACU,
+so **the PD does not authenticate the ACU**.
+
+| Check | ACU checks the PD | PD checks the ACU |
+|---|---|---|
+| Format | Yes | Yes |
+| Validity period | Yes, with `EnforceValidityPeriod` | No. The dates mean nothing without a trusted issuer |
+| Trust anchor | Yes, the reader manufacturer's CA | **No, there is nothing to check against** |
+| Approval | Expected serial number, not revoked | Whether pairing is allowed at this moment |
+| Proof of possession | Yes, proves it is the certified reader | Yes, but only proves the ACU holds the key for the certificate it sent, not who it is |
+| Key confirmation | Yes | Yes |
+
+**What this protects.** When pairing succeeds, the ACU knows it shares the SCBK with the genuine reader
+and nobody else. The PD signs a transcript that includes the ACU's ephemeral key, so a device in the
+middle cannot swap in its own key without the ACU noticing. Someone who only listens learns nothing
+about the SCBK.
+
+**What it does not protect.** Anyone who can connect to an unpaired PD can pair with it first. With
+re-pairing denied, the real ACU's own attempt is then refused, so the takeover is visible, but no
+certificate check on the PD can prevent it.
+
+#### On the ACU
+
+1. **Trust the reader manufacturer's CA.** Load its certificate with `FromCaCertificate`. Avoid
+   `FromCaPublicKey`, which does not check the issuer name. A configuration holds one trust anchor and
+   is passed to each `PairDevice` call, so choose the CA that matches the reader being paired.
+2. **Check which reader it is.** The CA vouches for every reader the manufacturer ever made. Compare
+   the serial number with the reader being installed in `ApprovePeer`.
+3. **Check the validity period** by setting `EnforceValidityPeriod = true`.
+4. **Check revocation.** OSDP.Net does not process CRLs or OCSP. Keep a list of revoked certificates and
+   compare the serial number or thumbprint in `ApprovePeer`.
+
+```csharp
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Security;
+using Org.BouncyCastle.Utilities.IO.Pem;
+
+static PairingCredentials LoadCredentials(string certificatePath, string privateKeyPath)
+{
+    using var reader = new PemReader(File.OpenText(privateKeyPath));
+    var privateKey = (MLDsaPrivateKeyParameters)PrivateKeyFactory.CreateKey(reader.ReadPemObject().Content);
+    return PairingCredentials.FromExisting(
+        PairingCertificate.Decode(File.ReadAllBytes(certificatePath)), // DER, not PEM
+        privateKey.GetEncoded());
+}
+
+var acuConfig = new PairingConfiguration(
+    LoadCredentials("acu.cer", "acu.key"),
+    PairingTrustAnchor.FromCaCertificate(File.ReadAllBytes("pd-ca.pem")))
+{
+    EnforceValidityPeriod = true,
+    ApprovePeer = certificate =>
+        certificate.Subject.SerialNumber == expectedPdSerialNumber && !IsRevoked(certificate)
+};
+```
+
+`expectedPdSerialNumber` and `IsRevoked` stand for the application's own configuration and storage.
+
+#### On the PD
+
+Because the PD cannot tell one ACU from another, its protection is controlling *when* it will pair:
+
+1. **Pair only while no key is stored.** Use `PairingTrustAnchor.ForUnverifiedACU()` with
+   `RePairingPolicy = RePairingPolicy.Deny` and `ScbkIsProvisioned`. Without both settings,
+   `StartListening` throws an `InvalidOperationException` and the device does not start.
+2. **Require physical access to pair again.** Clear the stored key only through a local action, such as
+   a reset button, never through a command on the line.
+3. **Record the ACU's certificate.** `OnScbkEstablished` provides it, so an installer can compare its
+   thumbprint with the ACU's. Treat the name in it as a claim, not a fact.
+4. **Protect the PD's private key** in secure storage. Anyone who copies it can pose as that reader until
+   the certificate is revoked or expires.
+
+```csharp
+config.Pairing = new PairingConfiguration(
+    LoadCredentials("pd.cer", "pd.key"),
+    PairingTrustAnchor.ForUnverifiedACU())
+{
+    RePairingPolicy = RePairingPolicy.Deny,
+    ScbkIsProvisioned = () => HasStoredScbk(),
+    OnScbkEstablished = (result, cancellationToken) => StoreScbk(result, cancellationToken)
+};
+```
+
+`HasStoredScbk` and `StoreScbk` stand for the PD's own key storage. `HasStoredScbk` must return `true` as
+soon as `StoreScbk` succeeds, and still do so after a restart.
+
+An ACU cannot use `ForUnverifiedACU()`; `PairDevice` rejects it. Do not use the demo CA as a stand-in on
+the PD: it accepts anyone while appearing to validate the ACU, and it does not require re-pairing to be
+blocked.
+
+If one manufacturer makes both the ACU and the PD, the PD can ship with the CA certificate for those
+ACUs, and the trust anchor check works in both directions. In that case, issue ACU and PD certificates
+from different CAs. Certificates carry no role, so with a shared CA the key from any reader could be
+used to pair as an ACU.
 
 ## 5. Handshake Protocol
 
@@ -166,10 +402,10 @@ Result     (PD -> ACU)
 
 A PD answers any version it does not implement with `Result(protocol)`.
 
-Mutual authentication:
+Authentication ([Section 4.3](#43-certificate-validation-during-pairing) lists every certificate check):
 
-- The **PD** validates `cred_A` against its trust anchor when processing message 1, and verifies
-  `sig_A` over TH3 in message 3.
+- The **PD** validates `cred_A` against its trust anchor when processing message 1, unless it is set up
+  for an unverified ACU, and verifies `sig_A` over TH3 in message 3.
 - The **ACU** validates `cred_P` against its trust anchor and verifies `sig_P` over TH2 in message 2.
 - The **MACs** prove possession of the ML-KEM shared secret: signatures bind identity, MACs bind the
   key. The PD encapsulates to `ek_A` (producing `ct` and the shared secret); the ACU decapsulates
@@ -237,9 +473,12 @@ TCP/loopback the full exchange completes in under two seconds. Measured over RS-
 | Condition | Behavior |
 |---|---|
 | PD not configured for pairing | NAK (Unknown Command Code); ACU raises `PairingException(NotSupported)` |
-| Peer certificate rejected by trust anchor | Verifying side aborts; ACU raises `PeerCertificateRejected` |
-| Peer signature / MAC invalid | PD returns `Result(auth-fail)`; ACU raises the reported status |
-| ML-KEM shared-secret mismatch | Caught by `mac_P` verification failure |
+| PD rejects the ACU certificate (malformed, expired or untrusted) | PD logs the reason and returns `Result(protocol)`; ACU raises `ProtocolError` |
+| ACU rejects the PD certificate (expired or untrusted) | ACU stops without sending message 3 and raises `PeerCertificateRejected` |
+| `ApprovePeer` refuses the peer | On the PD, `Result(policy)`; on either side, ACU raises `PolicyRejected` |
+| ACU signature or MAC invalid | PD returns `Result(auth-fail)`; ACU raises `AuthenticationFailed` |
+| PD signature invalid | ACU raises `PeerCertificateRejected` |
+| ML-KEM shared-secret mismatch | Caught by `mac_P` verification failure; ACU raises `KeyConfirmationFailed` |
 | PD persistence callback fails | PD returns `Result(persist-fail)`; neither side commits the key |
 | Re-pairing while `RePairingPolicy.Deny` and a key exists | PD returns `Result(policy)` |
 | Out-of-order or malformed message | `Result(protocol)` / `PairingException(ProtocolError)` |
@@ -302,7 +541,7 @@ ACU and PD independently deriving identical SCBKs.
 ## 10. API Usage
 
 ```csharp
-// Shared trust: a demo CA both sides trust (production supplies its own CA / trust anchor).
+// Development only: a demo CA both sides trust. See Section 4.5 for a production configuration.
 var ca = CertificateAuthority.Demo();
 
 // ACU side
@@ -370,6 +609,9 @@ derived key on its running OSDP 3 channel in place after the exchange (see
 - [ ] Canonical CBOR writer/reader (definite lengths, shortest integer form)
 - [ ] X.509 DER encode and strict parse, ML-DSA-44 signature over the TBS, SHA-256 thumbprint
 - [ ] Trust anchor validation: CA certificate (issuer name, key identifier, signature) and pinned-thumbprint modes
+- [ ] Optional validity-period check and peer approval hook, applied to the certificate before replying
+- [ ] Production build never trusts the demo CA
+- [ ] PD can pair without a CA certificate for the ACU, and then only while no key is stored
 - [ ] Message 1–3 and Result encode/parse with the message-type tag
 - [ ] Transcript hashes TH1–TH4 and the HKDF key schedule
 - [ ] ACU state machine: create msg1 → process msg2 → process result

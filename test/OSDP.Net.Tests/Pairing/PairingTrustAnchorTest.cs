@@ -109,6 +109,40 @@ public class PairingTrustAnchorTest
     }
 
     [Test]
+    public void UnverifiedACUAnchor_AcceptsCertificateFromAnyIssuer()
+    {
+        var anchor = PairingTrustAnchor.ForUnverifiedACU();
+        var issued = PairingCredentials.Generate(Identity, CertificateAuthority.Create("ANY-CA")).Certificate;
+        var selfSigned = PairingCredentials.GenerateSelfSigned(Identity).Certificate;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(anchor.AcceptsUnverifiedACU, Is.True);
+            Assert.That(anchor.IsCaAnchor, Is.False);
+            Assert.That(anchor.Validate(issued), Is.True);
+            Assert.That(anchor.Validate(selfSigned), Is.True);
+            Assert.That(anchor.Validate(null), Is.False);
+            Assert.That(anchor.Validate(selfSigned, DateTimeOffset.UtcNow + TimeSpan.FromDays(4000)), Is.False,
+                "The validity period is still enforced on request");
+        });
+    }
+
+    [Test]
+    public void OtherAnchors_DoNotAcceptUnverifiedACU()
+    {
+        var ca = CertificateAuthority.Demo();
+        var thumbprint = PairingCredentials.GenerateSelfSigned(Identity).Certificate.Thumbprint;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PairingTrustAnchor.FromCa(ca).AcceptsUnverifiedACU, Is.False);
+            Assert.That(PairingTrustAnchor.FromCaPublicKey(ca.PublicKey).AcceptsUnverifiedACU, Is.False);
+            Assert.That(PairingTrustAnchor.FromPinnedThumbprints(new[] { thumbprint }).AcceptsUnverifiedACU,
+                Is.False);
+        });
+    }
+
+    [Test]
     public void Validate_NullCertificate_ReturnsFalse()
     {
         var anchor = PairingTrustAnchor.FromCa(CertificateAuthority.Demo());

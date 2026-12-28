@@ -33,6 +33,11 @@ internal sealed class AcuPairingSession
     internal AcuPairingSession(PairingConfiguration configuration, byte[] ephemeralSeed = null, byte[] nonceA = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        if (configuration.TrustAnchor.AcceptsUnverifiedACU)
+        {
+            throw new ArgumentException("An ACU must verify the PD certificate.", nameof(configuration));
+        }
+
         _ephemeralSeed = ephemeralSeed;
         _nonceA = nonceA;
     }

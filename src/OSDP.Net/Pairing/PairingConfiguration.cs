@@ -70,15 +70,31 @@ public sealed class PairingConfiguration
 
     /// <summary>
     /// Gets or sets a predicate reporting whether a paired key is already provisioned (PD-only).
-    /// Used with <see cref="RePairingPolicy.Deny"/> to reject re-pairing.
+    /// Used with <see cref="RePairingPolicy.Deny"/> to reject re-pairing, which has no effect
+    /// without it.
     /// </summary>
     public Func<bool> ScbkIsProvisioned { get; set; }
 
     /// <summary>
     /// Gets or sets the persistence callback invoked with the pairing result (derived SCBK and the
-    /// authenticated peer identity) before the responder confirms success (PD-only). Return
+    /// peer identity) before the responder confirms success (PD-only). Return
     /// <c>true</c> once the key is durably stored; return <c>false</c> to signal a persistence
     /// failure so neither side commits the key.
     /// </summary>
     public Func<PairingResult, CancellationToken, Task<bool>> OnScbkEstablished { get; set; }
+
+    /// <summary>Checks that a PD that cannot verify the ACU refuses to pair once it holds a key.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when any ACU is accepted but re-pairing is not blocked.
+    /// </exception>
+    internal void ThrowIfUnsafeForPd()
+    {
+        if (TrustAnchor.AcceptsUnverifiedACU &&
+            (RePairingPolicy != RePairingPolicy.Deny || ScbkIsProvisioned == null))
+        {
+            throw new InvalidOperationException(
+                $"A PD that pairs with an unverified ACU must set {nameof(RePairingPolicy)} to " +
+                $"{nameof(RePairingPolicy.Deny)} and provide {nameof(ScbkIsProvisioned)}.");
+        }
+    }
 }
