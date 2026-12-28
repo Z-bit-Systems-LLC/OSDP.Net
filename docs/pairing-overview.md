@@ -188,7 +188,7 @@ openssl req -x509 -newkey ML-DSA-44 -keyout pd-ca.key -out pd-ca.pem -days 7300 
 printf 'keyUsage=critical,digitalSignature\nauthorityKeyIdentifier=keyid\n' > device.ext
 
 # Per reader, on the reader or its provisioning station: create the key and a signing request
-openssl genpkey -algorithm ML-DSA-44 -provparam ml-dsa.output_formats=bare-priv -out pd.key
+openssl genpkey -algorithm ML-DSA-44 -out pd.key
 openssl req -new -key pd.key -out pd.csr -subj "/O=ACME Access/CN=AR-200/serialNumber=PD-0001"
 
 # Per reader, on the CA: issue the certificate as DER
@@ -199,14 +199,11 @@ openssl x509 -req -in pd.csr -CA pd-ca.pem -CAkey pd-ca.key -days 3650 \
 The ACU can use a self-signed certificate:
 
 ```bash
-openssl genpkey -algorithm ML-DSA-44 -provparam ml-dsa.output_formats=bare-priv -out acu.key
+openssl genpkey -algorithm ML-DSA-44 -out acu.key
 openssl req -x509 -key acu.key -outform DER -out acu.cer -days 3650 \
   -subj "/O=ACME Controllers/CN=ACU-9/serialNumber=ACU-0001" \
   -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature"
 ```
-
-The `bare-priv` option matters: the BouncyCastle version OSDP.Net uses cannot read OpenSSL's default
-ML-DSA private key format.
 
 **With OSDP.Net.** `CertificateAuthority` issues the same certificates:
 
