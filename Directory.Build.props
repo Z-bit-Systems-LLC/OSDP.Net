@@ -20,6 +20,10 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     
+    <!-- Crypto library that OSDP.Net is compiled against: BouncyCastle (default) or Platform.
+         See "Choosing the Crypto Library" in docs/api-usage-guide.md. -->
+    <CryptoLibrary Condition="'$(CryptoLibrary)' == ''">BouncyCastle</CryptoLibrary>
+
     <!-- CI build settings -->
     <ContinuousIntegrationBuild Condition="'$(TF_BUILD)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>

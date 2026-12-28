@@ -19,3 +19,11 @@ steps:
       nobuild: true
       projects: '**/*Tests/*.csproj'
       arguments: '--configuration $(buildConfiguration)'
+
+  # A separate artifacts path, so this build can't be picked up by later jobs that share the workspace
+  - task: DotNetCoreCLI@2
+    displayName: 'dotnet test with platform crypto'
+    inputs:
+      command: 'test'
+      projects: 'test/OSDP.Net.Tests/OSDP.Net.Tests.csproj'
+      arguments: '--configuration $(buildConfiguration) -p:CryptoLibrary=Platform --artifacts-path $(Agent.TempDirectory)/platform-crypto --filter "FullyQualifiedName~Secur|FullyQualifiedName~Crypto"'

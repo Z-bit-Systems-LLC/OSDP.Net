@@ -324,7 +324,7 @@ public sealed class WebSerialOsdpConnection(IJSObjectReference serial, int baudR
 Things to know:
 
 - The browser only shows its serial port picker in response to a click, so choose the port before calling `StartConnection`.
-- Browsers have no native AES, so secure channel uses a BouncyCastle implementation there. This is automatic.
+- Browsers have no native AES, so secure channel uses a BouncyCastle implementation there. This is automatic, unless OSDP.Net was built with another crypto library (see [Choosing the Crypto Library](#choosing-the-crypto-library)).
 - `BouncyCastle.Cryptography` is not marked as trimmable, so the whole assembly ships unless the app sets `<TrimMode>full</TrimMode>`. With it, the part secure channel uses is about 18 KB.
 
 ## Security Configuration
@@ -358,6 +358,34 @@ await controlPanel.EncryptionKeySet(connectionId, deviceAddress, keyConfig);
 `SecureChannelBaseKey`. Once the PD accepts the key, the control panel ends the secure channel session and
 starts a new one with the new key. The PD uses its old key until then. Store the new key, so that the device
 is added with it the next time the ACU starts.
+
+### Choosing the Crypto Library
+
+OSDP.Net uses BouncyCastle by default, and the published NuGet package is always built that way. To use
+something else, build the library from source and set the `CryptoLibrary` build property:
+
+| `CryptoLibrary` | AES | Random numbers | Dependency |
+|---|---|---|---|
+| `BouncyCastle` (default) | .NET, or BouncyCastle where the platform has no AES | BouncyCastle | `BouncyCastle.Cryptography` |
+| `Platform` | .NET | .NET | None |
+
+```shell
+dotnet pack src/OSDP.Net/OSDP.Net.csproj --configuration Release -p:CryptoLibrary=Platform
+```
+
+This creates a package named `OSDP.Net.PlatformCrypto`, so it can't be confused with the published
+`OSDP.Net` package of the same version. The assembly name, namespaces and API are the same. Reference one
+package or the other, not both.
+
+- .NET uses the operating system's crypto: OpenSSL on Linux and CNG on Windows.
+- A `Platform` build has no AES fallback, so secure channel doesn't work in the browser.
+
+To add another crypto library:
+
+1. Add `CryptoProvider.<name>.cs` to `src/OSDP.Net/Messages/SecureChannel`, with the same members as
+   `CryptoProvider.Platform.cs`.
+2. Add its package reference to `OSDP.Net.csproj`, with the condition `'$(CryptoLibrary)' == '<name>'`.
+3. Run the tests with `dotnet test test/OSDP.Net.Tests -p:CryptoLibrary=<name>`.
 
 ## Command and Reply Handling
 

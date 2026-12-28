@@ -24,5 +24,14 @@
       <ProjectReference Include="..\..\src\OSDP.Net\OSDP.Net.csproj" />
     </ItemGroup>
 
+    <ItemGroup Condition="'$(CryptoLibrary)' == 'BouncyCastle'">
+      <Compile Remove="Messages\SecureChannel\PlatformCryptoTest.cs" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(CryptoLibrary)' != 'BouncyCastle'">
+      <Compile Remove="Messages\SecureChannel\BouncyCastleAesTest.cs" />
+      <Compile Remove="IntegrationTests\BouncyCastleSecureChannelTests.cs" />
+    </ItemGroup>
+
 
 </Project>

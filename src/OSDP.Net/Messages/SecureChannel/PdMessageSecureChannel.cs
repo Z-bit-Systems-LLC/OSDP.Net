@@ -384,7 +384,7 @@ namespace OSDP.Net.Messages.SecureChannel
             byte[] cUID = _clientUID;
             byte[] rndB = new byte[8];
 
-            SecureRandomNumber.Fill(rndB);
+            CryptoProvider.FillRandom(rndB);
             crypto.Key = Context.Enc;
             var clientCryptogram = SecurityContext.GenerateKey(crypto, rndA, rndB);
             _expectedServerCryptogram = SecurityContext.GenerateKey(crypto, rndB, rndA);

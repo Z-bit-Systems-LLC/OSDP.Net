@@ -11,6 +11,27 @@
     <AssemblyVersion>$(VersionPrefix.Substring(0,3)).0.0</AssemblyVersion>
   </PropertyGroup>
 
+  <!-- A build with another crypto library gets its own package ID, so that it can't be mistaken for the
+       published package of the same version -->
+  <PropertyGroup Condition="'$(CryptoLibrary)' != 'BouncyCastle'">
+    <PackageId>OSDP.Net.$(CryptoLibrary)Crypto</PackageId>
+  </PropertyGroup>
+
+  <!-- Compile only the selected crypto provider -->
+  <ItemGroup>
+    <Compile Remove="Messages\SecureChannel\CryptoProvider.*.cs" />
+    <Compile Include="Messages\SecureChannel\CryptoProvider.$(CryptoLibrary).cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(CryptoLibrary)' != 'BouncyCastle'">
+    <Compile Remove="Messages\SecureChannel\BouncyCastleAes.cs" />
+  </ItemGroup>
+
+  <Target Name="ValidateCryptoLibrary" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('Messages\SecureChannel\CryptoProvider.$(CryptoLibrary).cs')"
+           Text="Unknown CryptoLibrary '$(CryptoLibrary)'. Use BouncyCastle or Platform, or add Messages/SecureChannel/CryptoProvider.$(CryptoLibrary).cs." />
+  </Target>
+
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>OSDP.Net.Tests</_Parameter1>
@@ -37,6 +58,9 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageReference Include="System.Collections.Immutable" Version="10.0.16" />
     <PackageReference Include="System.IO.Ports" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(CryptoLibrary)' == 'BouncyCastle'">
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
   </ItemGroup>
 

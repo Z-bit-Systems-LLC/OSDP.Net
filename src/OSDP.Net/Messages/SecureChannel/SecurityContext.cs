@@ -41,7 +41,7 @@ public class SecurityContext
         IsUsingDefaultKey = !(_securityKey != null && !_securityKey.SequenceEqual(DefaultKey));
         IsInitialized = false;
         IsSecurityEstablished = false;
-        SecureRandomNumber.Fill(ServerRandomNumber);
+        CryptoProvider.FillRandom(ServerRandomNumber);
     }
 
     /// <summary>
@@ -145,7 +145,7 @@ public class SecurityContext
     /// <returns>Cypher instance</returns>
     internal Aes CreateCypher(bool isForSessionSetup, byte[] key = null)
     {
-        var crypto = BouncyCastleAes.CreateAes();
+        var crypto = CryptoProvider.CreateAes();
         if (crypto == null)
         {
             throw new Exception("Unable to create AES algorithm");
