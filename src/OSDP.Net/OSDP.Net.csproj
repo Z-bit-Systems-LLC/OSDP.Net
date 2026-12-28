@@ -39,7 +39,7 @@
     <PackageReference Include="System.Collections.Immutable" Version="10.0.16" />
     <PackageReference Include="System.Formats.Cbor" Version="10.0.16" />
     <PackageReference Include="System.IO.Ports" Version="10.0.16" />
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
   </ItemGroup>
 
   <!-- Alternative: API compatibility checking (uncomment if needed) -->
